@@ -185,6 +185,17 @@ impl Ui {
                 self.field("model", "", "Model identifier", cx);
                 self.field("description", "", "What is this worker for?", cx);
             }
+            Login => {
+                let current = string(&self.gateway["saved"], "keycloak").to_owned();
+                self.field(
+                    "issuer",
+                    &current,
+                    "https://your-host/realms/your-realm",
+                    cx,
+                );
+                self.field("secret", "", "Paste the gateway client secret", cx);
+                self.put("stage", if current.is_empty() { "realm" } else { "save" });
+            }
             Key => {
                 self.field("secret", "", "Developer API key", cx);
                 focus = "secret";
@@ -229,6 +240,9 @@ impl Ui {
                 focus = "query";
             }
             _ => {}
+        }
+        if self.page == Page::Gateway && matches!(sheet, Login | RemoveLogin) {
+            self.gateway_form(cx);
         }
         if let Some(field) = self.form.fields.get(focus) {
             field.read(cx).focus_handle(cx).focus(w, cx)
@@ -334,6 +348,13 @@ impl Ui {
                 },
                 description: get("description"),
             },
+            Sheet::Login | Sheet::RemoveLogin => {
+                reply = Reply::Login;
+                Command::GatewayLogin {
+                    issuer: (sheet == Sheet::Login).then(|| get("issuer")),
+                    secret: get("secret"),
+                }
+            }
             Sheet::Key => Command::Credential {
                 provider: id,
                 secret: get("secret"),
@@ -564,15 +585,22 @@ impl Ui {
                     ))
                     .child(self.btn("Local MCP client", open(Sheet::Pair, "custom"), false, cx)),
             );
-            if self.gateway["health"]["oauth"] != true {
-                return view;
-            }
+        }
+        if oauth && self.gateway["health"]["oauth"] != true {
+            return view;
         }
         if oauth {
+            let keycloak = self.gateway["saved"]["keycloak"].is_string()
+                && self.gateway["saved"]["keycloak"] == self.gateway["health"]["oauth_issuer"];
             view = view
-                .child(self.input("issuer", "Issuer URL (iss) from your sign-in provider", cx))
-                .child(self.input("subject", "User ID (sub) from that provider", cx))
-                .child(self.input("client", "Assistant’s OAuth client ID (client_id)", cx));
+                .when(keycloak, |d| {
+                    let client = login::client_name(p.id);
+                    d.child(label(format!("In Keycloak → Clients, create {client} for this assistant. If your provider already registered a client, use its assigned ID instead."), k.soft, 14.))
+                })
+                .child(self.input("issuer", "Sign-in service · issuer URL", cx))
+                .child(self.input("subject", if keycloak { "Your sign-in user ID · Keycloak → Users → your user → ID" } else { "User ID from your sign-in provider (sub)" }, cx))
+                .child(self.input("client", if keycloak { "Assistant’s client ID · Keycloak → Clients → Client ID" } else { "Assistant’s registered client ID (client_id)" }, cx))
+                .child(label("Use the exact ID registered for this assistant. Keep passwords and secrets out of these fields.", k.muted, 14.));
         }
         view = view.child(section("Access to this workspace", k)).child(
             row()
@@ -1282,6 +1310,8 @@ impl Ui {
             Workspace=>v.child(self.setting("Personal","Your agents and shared vault.","Open",Msg::Switch("local"),cx)).child(self.setting("Demo","A separate workspace with simulated workers.","Try demo",Msg::Switch("demo"),cx)),
  Search=>self.find_view(cx),
  NewTask|Post|Automation=>self.assignment(sheet,cx),
+ Login=>self.login_view(cx),
+ RemoveLogin=>v.child(label("Remove the saved Keycloak secret from this computer? Restart the gateway afterwards to end OAuth access. Your assistant profiles and separate keys stay in place.", k.soft, 15.)),
  Pair=>self.pairing(cx),
  Token=>self.token(cx),
  Contact=>self.contact(cx),
@@ -1322,10 +1352,9 @@ impl Ui {
             NewTask => "Create task",
             Post => "Send note",
             Automation => "Save automation",
-            Pair if f.id == "dots"
-                && f.val("mode") != "manual"
-                && self.gateway["health"]["oauth"] != true =>
-            {
+            Login if self.can_save_login() => "Save sign-in settings",
+            RemoveLogin => "Remove sign-in settings",
+            Pair if f.val("mode") == "oauth" && self.gateway["health"]["oauth"] != true => {
                 return None;
             }
             Pair => match f.val("mode") {
@@ -1368,6 +1397,8 @@ impl Ui {
             WorkerDetails => "Worker details",
             Local => "Local worker",
             Key => "Developer credential",
+            Login => "Set up OAuth",
+            RemoveLogin => "Remove Keycloak?",
             Filter if self.form.id == "memory" => "Search vault",
             Filter => "Filter by agent",
             Review => "Review request",
@@ -1378,7 +1409,10 @@ impl Ui {
             .occlude()
             .max_h(relative(0.91))
             .w(px(
-                if matches!(sheet, Contact | Pair | Token | Task | Local | WorkerDetails) {
+                if matches!(
+                    sheet,
+                    Contact | Pair | Token | Task | Local | WorkerDetails | Login
+                ) {
                     626.
                 } else {
                     570.

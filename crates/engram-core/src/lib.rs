@@ -81,7 +81,8 @@ fn authorized(role: Role, ws: &str, c: &Command) -> bool {
         Role::Owner => {
             !matches!(c, Gateway { .. })
                 && matches!(ws, "local" | "demo")
-                && (ws == "local" || !matches!(c, Credential { .. } | Startup { .. }))
+                && (ws == "local"
+                    || !matches!(c, Credential { .. } | Startup { .. } | GatewayLogin { .. }))
         }
         Role::Gateway => ws == "local" && matches!(c, Gateway { .. }),
         Role::Bridge => {
@@ -195,6 +196,17 @@ impl Core {
             if result.is_ok() {
                 self.notify()
             }
+            return result;
+        }
+        if let GatewayLogin { issuer, secret } = command {
+            ensure!(
+                role == Role::Owner && workspace == "local",
+                "Permission denied"
+            );
+            let result = self.gateway.login(issuer, secret).await;
+            sqlx::query("INSERT INTO audit(time,origin,action,resource,outcome,metadata) VALUES(?,'user','gateway.login','local',?,'gateway')")
+                .bind(now()).bind(if result.is_ok() {"allowed"} else {"denied"}).execute(&self.pool).await?;
+            self.notify();
             return result;
         }
         if let BridgeConfig {
@@ -384,7 +396,9 @@ impl Core {
                 memory::edit(db, ws, &id, &content).await?;
                 json!(true)
             }
-            Gateway { .. } | Models { .. } | BridgeConfig { .. } => bail!("Unsupported operation"),
+            Gateway { .. } | Models { .. } | BridgeConfig { .. } | GatewayLogin { .. } => {
+                bail!("Unsupported operation")
+            }
             Demo => {
                 ensure!(ws == "demo", "Select demo workspace first");
                 demo::load(db).await?;

@@ -1,10 +1,16 @@
-# Use a key or sign in with OAuth
+# Connect an assistant to Engram
 
-**Using ChatGPT Dot?** The [hosted plugin form](personal-agents.md#chatgpt-dot) needs OAuth with this gateway. Choose **Server URL** for existing HTTPS routes, including Cloudflare Tunnel. Choose **Tunnel** for an OpenAI Secure MCP Tunnel ID.
+**Already have Engram and Cloudflare Tunnel?** Keep your hostname. You can use a separate key for each assistant that accepts one. For ChatGPT’s hosted plugin, you need one additional service to handle browser sign-in. Start at [OAuth setup](#oauth-setup).
 
-For a private assistant that accepts keys, choose **MCP · Bearer key**. Engram generates a different key for each inbox. If the assistant requires browser sign-in, or several people need separate identities, use [OAuth](#oauth-setup).
+| Assistant | Simplest way to connect | If you want browser sign-in |
+| --- | --- | --- |
+| ChatGPT Dot | [Server URL + OAuth](personal-agents.md#chatgpt-dot) | [ChatGPT setup](#chatgpt) |
+| Claude Duet | [API key or x-api-key](personal-agents.md#claude-duet) | [Claude setup](#claude) |
+| Grok Bot | [Authorization header](personal-agents.md#grok-bot) | [Grok setup](#grok) |
+| Meta Muse | [Keep your working key](personal-agents.md#meta-muse) | [Check the secure form](#muse) |
+| Custom MCP client | [Bearer key or local stdio](personal-agents.md#custom-mcp-client) | [HTTP client setup](#custom-client) |
 
-[ChatGPT Dot](personal-agents.md#chatgpt-dot) · [Claude](personal-agents.md#claude-duet) · [Grok Bot](personal-agents.md#grok-bot) · [Muse](personal-agents.md#meta-muse) · [Custom clients](personal-agents.md#custom-mcp-client)
+Local model servers and API workers use [their own credentials](providers.md). They can skip this guide.
 
 ## Which value do I paste?
 
@@ -23,36 +29,138 @@ The examples are placeholders. Never enter the header name in the value box. Sen
 
 ## OAuth in plain language
 
-There’s no Engram account. An external service you configure signs you in. The assistant asks that service for permission to access your Engram URL. If you agree, it gets a time-limited token. On each request the gateway asks the service whether the token is valid, then looks up the matching Engram inbox and checks its permissions. A separate pairing is needed for each user and client combination.
+Cloudflare delivers requests to Engram. A sign-in service such as **Keycloak** opens a browser page where you log in. The assistant receives a short-lived pass to use Engram. Engram checks that pass with Keycloak on every request, finds the linked assistant, then enforces the permissions you chose in **Agents**. Your vault stays on your computer. An assistant can receive the data you let it read.
 
-**OAuth off** means the running gateway has no configured issuer. Picking **MCP · OAuth** only saves an identity mapping. A tunnel provides an HTTPS address and cannot supply an OAuth issuer by itself. Existing private keys keep working when OAuth is enabled.
+For one person connecting ChatGPT, you need **one regular user** in Keycloak and **two clients**. A client is a saved entry under **Keycloak → Clients**.
+
+| Entry | What it does | Where its secret goes |
+| --- | --- | --- |
+| `engram-gateway` | Lets Engram check passes | **Engram → More → Connections → Set up OAuth → Save** |
+| `engram-chatgpt` | Lets ChatGPT ask you to sign in | Only ChatGPT’s secure OAuth form, if using a confidential client |
+
+You can use the same regular user for more assistants. Only create another assistant client if you choose OAuth for it. Existing Engram keys keep working. No Engram account is required.
 
 ## OAuth setup
 
-These steps are for whoever operates the gateway. If a required feature is missing from your identity service, use a supported key connection while you choose a compatible provider.
+**Do these five steps once per gateway.** The desktop walkthrough assumes a Core-managed gateway and [Keycloak](https://www.keycloak.org/securing-apps/mcp-authz-server). For a different service, see [other sign-in services](#other-sign-in-services). Example addresses below use `engram.example.com`. Substitute your own hostname everywhere.
 
-1. **Register a protected resource.** Use a stable URL such as `https://engram.example.com/mcp` as the resource and audience, including the path. Allow the `engram` scope. Use a server that supports [MCP authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization), the authorization code flow with PKCE S256, and [token introspection](https://www.rfc-editor.org/rfc/rfc7662) authenticated with HTTP Basic. The gateway relies on introspection even for signed tokens.
-2. **Register the assistant.** Use its supported registration method and exact callback. For example, Anthropic [documents](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) `https://claude.ai/api/mcp/auth_callback` for a pre-registered Claude client. Give the assistant its own client details only in the provider’s secure fields. With automatic registration, find the assigned client ID in the issuer’s console after registration. Enable refresh at the issuer if required by the client.
-3. **Register a separate gateway client.** Allow it to introspect tokens for this resource. Supply the following values privately to the gateway process. A managed gateway inherits Core’s environment at launch. A standalone gateway can use its own service configuration. Stop and restart the affected processes after changing the environment. Keep secrets out of project files and command arguments.
+In **Engram → More → Connections**, enter `https://engram.example.com` in **Public origin** and choose **Save settings** if needed. Open **Set up OAuth**. Leave the app open and use a browser for the first four steps.
 
-   | Gateway setting | Value from your provider or tunnel |
+![Engram’s five-step sign-in setup](oauth-setup.png)
+
+### 1. Sign-in
+
+1. **In your browser**, open your Keycloak admin console. Starting from scratch? One hosted option is [Cloud-IAM](https://console.cloud-iam.com/). Create an account there, choose **+ Create deployment**, review the region, cost and plan, then open the deployment’s Keycloak admin console. Follow [Cloud-IAM’s setup guide](https://documentation.cloud-iam.com/get-started/complete-tutorial.html) for the admin credentials. The host handles your logins and token checks. Self-hosting Keycloak is also possible.
+2. **In the Keycloak admin console**, choose the realm assigned to you or create one called `engram`. A realm groups users and apps. Keep `master` for administration. Stay in the same realm for the entire setup.
+3. Open **Users → Add user**, enter a username and create the user. Under **Credentials → Set password**, choose a unique password. If it’s temporary, change it on first sign-in. Use this regular user when connecting the assistant. Keep the administrator account separate.
+4. Open **Users → your user → Details** and keep the **ID** for later. Then open **Realm settings → Endpoints → OpenID Endpoint Configuration**. In the page of JSON, look for `issuer`, for example `https://login.example.org/realms/engram`. Keep this tab open. [Keycloak administration guide](https://www.keycloak.org/docs/latest/server_admin/index.html)
+
+### 2. Gateway
+
+1. **In Keycloak**, open **Clients → Create client**. Choose **OpenID Connect** and enter exactly `engram-gateway` as the **Client ID**.
+2. Turn **Client authentication** on. Turn off **Standard flow**, **Direct access grants** and **Implicit flow**. This client only checks tokens. Leave service account roles off. Save.
+3. Open **Clients → engram-gateway → Credentials**. Keep the **Client secret** available for step 5. Only paste it in Engram’s masked field. Leave the assistant’s OAuth form empty for now. [How Keycloak checks tokens](https://www.keycloak.org/securing-apps/oidc-layers)
+
+### 3. Access
+
+**In Keycloak → Client scopes → Create client scope**, enter `engram`. Select **OpenID Connect**, set **Type** to **None** and turn **Include in token scope** on. Save. You will assign this only to the assistant clients you trust.
+
+Under **Client scopes → engram → Mappers**, choose **Configure a new mapper → Audience**. Save the first row below, then choose **Add mapper → By configuration → Audience** for the second. On each mapper enable **Add to access token** and **Add to token introspection** where shown.
+
+| Name | Field | Value |
+| --- | --- | --- |
+| MCP | Included Custom Audience | `https://engram.example.com/mcp` including the path |
+| Gateway | Included Client Audience | Select `engram-gateway` |
+
+These entries identify the [server the pass is for](https://www.keycloak.org/securing-apps/mcp-authz-server) and the [client allowed to check it](https://www.keycloak.org/docs/26.6.4/upgrading/index.html). If your public hostname changes, update the first entry and your assistants’ URLs.
+
+### 4. Tunnel
+
+**In the [Cloudflare dashboard](https://dash.cloudflare.com/)**, open **Networking → Tunnels → your existing tunnel → Routes**. Keep your `^/mcp$` route. Add a second **Published application** route on the same hostname, above the 404 fallback. This lets assistants discover where to sign in.
+
+| Field | Enter |
+| --- | --- |
+| Hostname | `engram.example.com` |
+| Path | `^/\.well-known/oauth-protected-resource/mcp$` |
+| Service URL | `http://127.0.0.1:42731` or the exact **Service URL** shown by Engram |
+| HTTP Host Header | `engram.example.com` |
+
+Keep `/health` private. If you already have a [route for the whole hostname](custom-domain.md#cloudflare-tunnel), narrow it to these two paths. For ngrok, use the [OAuth policy](engram-ngrok-oauth.json). For a [custom proxy](gateway.md#hosted-or-proxied-https), allow `GET /.well-known/oauth-protected-resource/mcp` and `POST /mcp`.
+
+### 5. Save
+
+1. **In Engram → More → Connections → Set up OAuth → Save**, paste the **issuer** from step 1 or the OpenID configuration page URL. Paste the **engram-gateway client secret** from step 2 in the masked box. Choose **Save sign-in settings**. Engram stores the issuer in the local profile and the secret in your system credential manager.
+2. When a brief interruption is OK, choose **Stop gateway** if running, then **Start gateway**. Look for **OAuth enabled**. This means the gateway loaded the settings. You still need to connect and test your assistant.
+3. **In a browser**, open `https://engram.example.com/.well-known/oauth-protected-resource/mcp`. You should see `resource` with your full `/mcp` URL and `authorization_servers` with your Keycloak issuer. A 404 usually means the discovery route is missing or the gateway still has OAuth off.
+
+![Where to paste the issuer and gateway secret](oauth-save.png)
+
+## Connect one assistant
+
+Start with the assistant you actually need. The instructions below use **pre-registered clients** so you know exactly which ID to put in Engram. If the assistant only supports automatic registration, check that your service supports its method, then use the client ID it actually assigns. Skip creating a duplicate client. The suggested names below have no effect until registered.
+
+### ChatGPT
+
+1. **ChatGPT web → Plugins → + → Add custom MCP server**. Name it **Engram**. Choose **Server URL** and enter `https://engram.example.com/mcp` for Cloudflare Tunnel, ngrok or your own domain. **Tunnel** takes an [OpenAI Secure MCP Tunnel](personal-agents.md#openai-secure-mcp-tunnel) ID. [ChatGPT’s server options](https://developers.openai.com/api/docs/guides/custom-mcp-server) require **OAuth** for this protected gateway.
+2. Choose **OAuth → Advanced OAuth settings**. Check that the issuer matches your Keycloak realm. Use a predefined client if available. Locate the **redirect URI** on ChatGPT’s MCP management page. That is where the browser returns after sign-in. [OpenAI uses different callbacks](https://developers.openai.com/plugins/build/auth) depending on the connection, so use the exact address shown. If you need to save the server to see it, finish registration before retrying sign-in.
+3. [Register and link](#register-and-link) `engram-chatgpt` with that redirect URI. In ChatGPT’s secure client fields, use `engram-chatgpt` and its own secret if required. Request the `engram` scope. If your workspace offers only automatic registration, use the assigned ID in Engram.
+4. Review permissions, finish creating the plugin and install it. Sign in with the regular Keycloak account. Select Engram with `@` and [verify access in the intended Dot](personal-agents.md#sign-in-and-verify-the-dot).
+
+### Claude
+
+For a personal connection, [Claude’s key instructions](personal-agents.md#claude-duet) are simpler. For separate sign-ins, use these steps.
+
+1. **Claude → Connectors → Add → Add custom connector**. Choose **Web** if prompted. Enter **Engram** and your HTTPS MCP address. Choose **Sign in now** and leave request headers empty.
+2. Under **OAuth client**, select **Your own OAuth client**. Anthropic [documents this callback](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) for a pre-registered web connector, `https://claude.ai/api/mcp/auth_callback`. Follow Claude’s current registration screen if it specifies a different one.
+3. [Register and link](#register-and-link) `engram-claude`. Give Claude its own ID and, if configured, its client secret. Choose **Add → Connect**, complete sign-in, enable Engram in the target chat and run the test. [Claude’s authentication options](https://claude.com/docs/connectors/custom/add-unlisted)
+
+### Grok
+
+1. In [Grok Bot desktop](https://docs.grok.com/grok-bot/computer-and-apps) open **Connect apps → Add a custom connector**. Choose **Remote HTTPS**, enter the full MCP address and leave custom authentication headers blank.
+2. Check the [OAuth options](https://docs.grok.com/grok-bot/mcp). For manual registration use the exact redirect URI Grok provides, then [register and link](#register-and-link) `engram-grok`. Enter its own ID and secret in Grok’s OAuth fields. For automatic registration use the client ID your service assigned.
+3. Choose **Add plugin**, sign in and check the tools in that Bot. If you have no supported registration path, use [a dedicated private header](personal-agents.md#grok-bot).
+
+### Muse
+
+**If Muse already works with a key, leave it connected.** For OAuth, ask Muse for a secure setup link and the redirect URI for a custom MCP connector. Share the server URL and intended tools only. Check which registration methods the secure form supports. We have no verified universal Muse callback.
+
+If the form accepts a registered client, [register and link](#register-and-link) `engram-muse` using its exact redirect URI. Put its own details only in the secure form, check the sign-in domain and approve access. For automatic registration, link the assigned ID and retry. If neither option is available, use [the secure key flow](personal-agents.md#meta-muse).
+
+### Custom client
+
+Choose **Streamable HTTP**, your public MCP endpoint and **OAuth**. For manual registration, [register and link](#register-and-link) `engram-custom` using the exact callback in your client’s documentation. A desktop client that cannot protect a secret should use a public client and PKCE. For automatic registration, link the assigned ID. For local stdio use [a key](personal-agents.md#custom-mcp-client).
+
+### Register and link
+
+1. **In Keycloak → Clients → Create client**, choose **OpenID Connect**. Enter the suggested assistant ID above. Enable **Standard flow**. Disable **Implicit flow** and **Direct access grants**. Turn **Client authentication** on if the assistant supports a confidential client with a secret. Leave it off for a public PKCE client. Put the assistant’s exact callback under **Valid redirect URIs**. Avoid wildcards. Save. Under **Advanced**, set the PKCE code challenge method to **S256**.
+2. **In Keycloak → Clients → that assistant → Client scopes → Add client scope**, select `engram` and add it as **Default** for that client. If a secret is required, get it from **this assistant’s Credentials** tab. The gateway secret belongs only in Engram.
+3. **In Engram → Agents → your assistant**, choose **MCP · OAuth** where shown. Check these fields, review permissions and click **Link identity**.
+
+   | Field | Where to get it |
    | --- | --- |
-   | `ENGRAM_PUBLIC_URL` | `https://engram.example.com` without a path |
-   | `ENGRAM_ISSUER` | Exact HTTPS issuer, matching `iss` |
-   | `ENGRAM_INTROSPECTION_URL` | HTTPS token introspection endpoint |
-   | `ENGRAM_INTROSPECTION_CLIENT` | Gateway’s confidential client ID |
-   | `ENGRAM_INTROSPECTION_SECRET` | Gateway’s confidential client secret from your secret manager |
+   | Issuer | Automatically filled from the running gateway where available. Check against the `issuer` from step 1 of setup. |
+   | User ID | **Keycloak → Users → your regular user → ID** with standard subject mapping. A custom mapping requires the actual `sub` for this client. |
+   | Assistant client ID | **Keycloak → Clients → your assistant → Client ID**. Check the exact value, including case. |
 
-4. **Allow discovery through the tunnel.** The [key-only examples](custom-domain.md) intentionally exclude it. Keep POST `/mcp` and allow GET `/.well-known/oauth-protected-resource/mcp` on the same host. With Cloudflare Tunnel add a matching published route for `^/\.well-known/oauth-protected-resource/mcp$` to the same service before the 404 fallback. With ngrok use the [OAuth policy](engram-ngrok-oauth.json) in place of `engram-ngrok.json`. A custom proxy can use [the gateway example](gateway.md#hosted-or-proxied-https). Preserve Host and Authorization. Keep `/health` private. The issuer must serve its own discovery document.
-5. **Check discovery without secrets.** Open `https://engram.example.com/.well-known/oauth-protected-resource/mcp` using your hostname. Confirm `resource` equals the full MCP URL and `authorization_servers` lists your issuer. A POST to `/mcp` without credentials should return 401 with a `resource_metadata` link. If it only returns a Bearer realm, check the running gateway’s environment. A 404 at the discovery URL often means a key-only path filter is still active.
-6. **Link the identity.** Choose **Agents → your service → MCP · OAuth**. Use the issuer’s records for the three fields below. Grant the minimum permissions, then choose **Link identity**. If the client tried to connect before the mapping existed, retry it after this step.
+4. **Back in the assistant**, finish sign-in and approve access. In Engram choose **Agents → your assistant → Setup and connection test → Start test → Copy test prompt**. Send the prompt to the assistant. Wait for **Both calls verified**. [What the test checks](personal-agents.md#pair-and-verify)
 
-   | Engram field | Value |
-   | --- | --- |
-   | Issuer URL | Exact `iss` including any tenant path and trailing slash |
-   | User ID | `sub` for the user and this client. A display name or email may differ |
-   | Assistant’s OAuth client ID | `client_id` assigned to Claude, ChatGPT or the client you’re connecting. Keep the gateway’s introspection ID separate |
+## If something fails
 
-7. **Sign in and test.** Choose OAuth in the assistant, remove static credential headers, sign in through the provider and approve access. Run [the two-call test](personal-agents.md#pair-and-verify). If it still returns 401, check the issuer’s introspection result privately. Engram requires `active: true`, matching `iss`, `sub` and `client_id`, the resource in `aud`, a future `exp`, a valid `nbf` if present and `engram` in the space-separated `scope`. Access tokens beginning with `eg_` are reserved for Engram’s local keys. See the [gateway reference](gateway.md#hosted-or-proxied-https).
+| What you see | Check first |
+| --- | --- |
+| OAuth off | Save the public origin and sign-in settings. Restart the gateway. Linking an identity alone cannot turn OAuth on. |
+| Could not load the gateway secret | Unlock the same OS account’s credential store. Open **Manage OAuth** and save the gateway secret again. |
+| Discovery gives 404 | Check step 4 on the public host. Use the exact discovery path including the final `/mcp`. |
+| Invalid redirect URI | Copy the exact callback from the assistant’s configuration into its Keycloak client. Include the path and any trailing slash. |
+| Signed in but getting 401 | Verify the linked user and assistant ID, the `engram` client scope and both audience mappers. Confirm the gateway has its own secret. [Token checks](gateway.md#hosted-or-proxied-https) |
+| Need to switch realms | **Connections → Manage OAuth → Remove settings**, confirm, then restart the gateway. This removes the local gateway credential. Revoke old grants at the sign-in service separately. |
 
-**Revoking an identity** blocks it in Engram. Also invalidate its grants and tokens at the issuer before linking that same identity again. A still-active token with matching claims can access a new mapping. Remote sign-in depends on provider support and has not been verified against live accounts.
+Revoke a compromised connection in Engram **and** invalidate its tokens at the issuer before reusing the same identity. A still-valid token could match a replacement link. Keep tokens and secrets out of chats, logs, repository files and screenshots.
+
+## Other sign-in services
+
+The built-in form assumes Keycloak’s standard realm and introspection URLs. For another service use the [service environment settings](gateway.md#hosted-or-proxied-https). Supply the exact issuer and HTTPS introspection endpoint, a confidential gateway client ID and its secret through a secure service manager. Restart Core and its managed gateway after changes. A standalone gateway uses its own environment.
+
+The service must support [MCP authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization), authorization code with PKCE S256, appropriate client registration and [token introspection](https://www.rfc-editor.org/rfc/rfc7662) with HTTP Basic. Engram checks the token on every request, including signed tokens. It requires active status, matching issuer and audience, a valid lifetime, scope `engram`, a subject and the requesting client ID. Check compatibility before signing up.
+
+These steps describe the configuration. Remote sign-in still depends on your provider version, workspace and plan. Live provider accounts have not been tested end to end.

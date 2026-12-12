@@ -126,6 +126,20 @@ async fn bridge_restrictions_approval_cancel_and_dependencies() {
         .to_owned();
     assert!(core.execute(Role::Bridge, "demo", Agents).await.is_err());
     assert!(core.execute(Role::Bridge, "local", Snapshot).await.is_err());
+    for (role, ws) in [
+        (Role::Bridge, "local"),
+        (Role::Gateway, "local"),
+        (Role::Owner, "demo"),
+    ] {
+        let login = GatewayLogin {
+            issuer: Some("invalid".into()),
+            secret: String::new(),
+        };
+        assert_eq!(
+            core.execute(role, ws, login).await.unwrap_err().to_string(),
+            "Permission denied"
+        );
+    }
     let mut task = create(&a, "Followup");
     if let Create { after, .. } = &mut task {
         *after = Some(id.clone())

@@ -216,6 +216,7 @@ try {
     stdio: "inherit",
   });
   await ready(async () => (await (await fetch(base + "/health")).json()).oauth);
+  assert.equal((await (await fetch(base + "/health")).json()).oauth_issuer, "https://auth.example.org");
   const resource = await (
     await fetch(base + "/.well-known/oauth-protected-resource/mcp")
   ).json();

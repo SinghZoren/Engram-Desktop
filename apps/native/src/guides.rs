@@ -19,24 +19,31 @@ fn assistant_steps(p: &catalog::Platform, oauth: bool, key_header: bool) -> Vec<
         steps.push(("Use the public endpoint", "In More → Connections, start the gateway with a public HTTPS origin and a tunnel or proxy. Copy the MCP endpoint ending in /mcp. A cloud app can’t reach 127.0.0.1."));
     }
     if oauth {
+        steps.push(("Set up browser sign-in once", "Open More → Connections → Set up OAuth. Complete the five steps and start the gateway. If you already see OAuth enabled, reuse that sign-in service."));
+        steps.push(match p.id {
+            "dots" => ("Find ChatGPT’s callback", "In ChatGPT web → Plugins → + → Add custom MCP server, choose OAuth. In Advanced OAuth settings, use a predefined client if available. Copy the exact redirect URI from ChatGPT’s server management page. It can vary by client."),
+            "duet" => ("Register Claude’s callback", "For a pre-registered Claude connector use https://claude.ai/api/mcp/auth_callback as the redirect URI. If Claude shows a different callback for your connector, follow its current instructions."),
+            "grok" => ("Check Grok Bot registration", "In Grok Bot → Connect apps → Add a custom connector, check OAuth settings for a callback URL and client fields. Use only a URL Grok provides. If unavailable, use supported automatic registration or a private header instead."),
+            "muse" => ("Check Muse’s secure form", "Ask Muse for the OAuth callback URL and a secure client setup link for your MCP server. If neither registration nor a secure form is offered, keep your existing key. Never send credentials in chat."),
+            _ => ("Check your client", "Find your MCP client’s redirect URI and registration method in its OAuth settings or documentation. For a local public client use authorization code with PKCE, without a client secret."),
+        });
         steps.extend([
-            ("Set up a sign-in provider", "Use an external OAuth server with authorization code, PKCE and token introspection. Register the assistant’s callback there. Allow the engram scope for the exact public /mcp URL."),
-            ("Configure the gateway service", "Set ENGRAM_PUBLIC_URL to the HTTPS origin and ENGRAM_ISSUER to the provider URL. Supply ENGRAM_INTROSPECTION_URL, ENGRAM_INTROSPECTION_CLIENT and ENGRAM_INTROSPECTION_SECRET through the service environment. Use a secret manager."),
-            ("Enable discovery", "Allow GET /.well-known/oauth-protected-resource/mcp alongside POST /mcp. Restart and check that Connections says OAuth is enabled."),
-            ("Link one identity", "Enter the provider’s exact issuer URL, your user ID (sub) and the assistant’s client_id. The gateway’s introspection client is separate. Review access and choose Link identity. Keep secrets out of these fields."),
+            ("Create the assistant client", "In Keycloak → Clients → Create client choose OpenID Connect. Use the ID shown below the guide. Enable Standard flow and PKCE S256. Turn on Client authentication for a confidential client. Under Valid redirect URIs paste the exact callback. For automatic registration use the assigned client instead."),
+            ("Give that client access", "In Keycloak → Clients → this client → Client scopes → Add client scope, add engram as Default. If the assistant asks for a secret, use only this client’s Credentials tab and its secure OAuth form. Keep the gateway secret in Engram."),
+            ("Link one identity", "In Engram check the issuer and assistant client ID. Enter your Keycloak user ID from Users → your user → Details. Review permissions and choose Link identity. If you use another sign-in service, use the exact issuer, sub and client_id it issues."),
         ]);
     } else {
         steps.push(CREATE_KEY);
     }
     match p.id {
         "dots" => {
-            steps.push(("Configure ChatGPT sign-in", "In ChatGPT web, open Plugins → + → Add custom MCP server. Use OAuth. In Advanced OAuth settings, review discovery, choose the client registration method your issuer supports and check the engram scope. Register the exact redirect URL ChatGPT shows."));
+            steps.push(("Return to ChatGPT", "Check that discovery shows your sign-in service. Request the engram scope. Enter only ChatGPT’s registered client details in its secure fields. Sign in as the user you linked. If registration happened during your first attempt, retry now."));
             steps.push(("Install and enable", "Review access, choose Create as a plugin and install it. Select Engram with @ in a new conversation and check access inside the intended Dot."));
         }
         "duet" => {
             steps.push(("Add the web connector", "Open Claude’s Connectors directory → Add → Add custom connector. Choose Web if prompted. Enter Engram and the endpoint, then Continue. A saved connector needs to be removed and added again to change credentials."));
             if oauth {
-                steps.push(("Use Sign in now", "Leave request headers empty. Use automatic registration if supported or enter the assistant’s registered client details under OAuth client. Choose Add → Connect and approve the sign-in."));
+                steps.push(("Use Sign in now", "Leave request headers empty. Under OAuth client choose Your own OAuth client and enter Claude’s client details, or use supported automatic registration. Choose Add → Connect and approve the sign-in."));
             } else {
                 steps.push(("Use one credential", "If you see API key, choose Send as → Authorization: Bearer. Paste Copy key. Claude adds Bearer for you. A fixed header on an organization connector shares access with everyone who can use it."));
                 steps.push(("If Claude shows Sign in now", if key_header {
@@ -154,10 +161,10 @@ impl Ui {
         }
         view.child(col().gap(px(10.)).p(px(16.)).rounded(px(16.)).bg(rgb(k.side))
             .child(strong(if enabled {"Authentication · OAuth"} else {"Set up OAuth before connecting"}, k.text, 15.))
-            .child(label("ChatGPT’s web form has no fixed key field. Engram requires sign-in even to list tools, so neither No authentication nor Mixed works. Both routes need OAuth.", k.soft, 14.))
+            .child(label(if enabled {"Open the guide below to register ChatGPT with your sign-in service. Then link your user ID here."} else {"Use Set up OAuth once for the gateway. ChatGPT needs browser sign-in to list Engram’s tools. Its web form has no fixed key field."}, k.soft, 14.))
             .child(self.walkthrough(if tunnel {"OpenAI Tunnel guide"} else {"Server URL guide"}, &steps, p.guide, cx))
             .child(row().flex_wrap().gap(px(8.))
-                .child(self.btn("OAuth setup", Msg::Guide("authentication.md#oauth-setup"), false, cx))
+                .child(self.btn(if enabled {"Manage OAuth"} else {"Set up OAuth"}, open(Sheet::Login,""), false, cx))
                 .when(!enabled, |d| d.child(self.btn("Connections", Msg::Go(Page::Gateway), false, cx)))))
     }
 
@@ -174,7 +181,7 @@ impl Ui {
             .rounded(px(16.))
             .bg(rgb(k.side));
         if oauth && health["oauth"] != true {
-            help = help.child(label("OAuth is off. Linking an identity won’t enable it. Set up an external provider first or switch to a key if the client accepts one.", k.text, 14.));
+            help = help.child(label("Browser sign-in needs a running gateway with OAuth enabled. Set it up once, or choose Bearer key for this assistant.", k.text, 14.));
         }
         help = help.child(
             label(if oauth { p.oauth_help } else { p.key_help }, k.soft, 14.).line_height(px(20.)),
@@ -197,17 +204,16 @@ impl Ui {
             cx,
         ));
         if oauth {
-            help = help.child(
-                self.hit(
-                    "oauth-docs",
-                    Msg::Guide("authentication.md#oauth-setup"),
-                    cx,
-                )
-                .gap(px(6.))
-                .h(px(25.))
-                .child(strong("Gateway configuration", k.accent, 14.))
-                .child(icon("arrow-up-right", 14., k.accent)),
-            );
+            help = help.child(row().child(self.btn(
+                if health["oauth"] == true {
+                    "Manage OAuth"
+                } else {
+                    "Set up OAuth"
+                },
+                open(Sheet::Login, ""),
+                false,
+                cx,
+            )));
         }
         help
     }

@@ -56,6 +56,8 @@ Wait for **Both calls verified**. Engram checks for two successful calls by that
 
 ### Sign in and verify the Dot
 
+**Using the built-in setup?** Follow [ChatGPT in Keycloak](authentication.md#chatgpt) for the exact callback, client ID and link steps.
+
 1. Select **OAuth**. Under **Advanced OAuth settings**, review the discovered issuer and select the client setup your authorization server supports. OpenAI documents client ID metadata documents, dynamic registration and predefined clients. Use the exact redirect URI from ChatGPT’s MCP management page, which can vary by client. Request the `engram` scope and check refresh support if sessions expire. See [OpenAI’s OAuth requirements](https://developers.openai.com/plugins/build/auth).
 2. When the issuer assigns a client ID, enter it in Engram along with the issuer URL and your provider user ID. Review access and choose **Link identity**. The desktop only offers linking for a hosted Dot when the detected gateway reports OAuth enabled. If registration happens on first connection, retry after linking.
 3. Review the warnings and tools. Choose **Create as a plugin** and install it privately. Complete sign-in when prompted. In a fresh conversation select the plugin with `@`. Check the [Dot’s permissions](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs) and run [the two-call test](#pair-and-verify) in the target Dot. Availability depends on the workspace and the Dot’s access. The hosted routes haven’t been verified on a live ChatGPT account.
@@ -81,7 +83,7 @@ Use the same public endpoint as your other assistants and create a **separate Cl
 
 ![Claude connection panel with separate Copy key and Copy Bearer value actions](claude-key.png)
 
-**OAuth alternative.** After [OAuth setup](authentication.md#oauth-setup), select **Sign in now** in Claude, leave static headers empty and sign in at the identity provider. If the provider requires pre-registration, enter the assistant’s assigned OAuth client details in Claude. Keep the gateway’s introspection secret private.
+**OAuth alternative.** After [gateway setup](authentication.md#oauth-setup), follow the [Claude client walkthrough](authentication.md#claude) and select **Sign in now** in Claude, leave static headers empty and sign in at the identity provider. If the provider requires pre-registration, enter the assistant’s assigned OAuth client details in Claude. Keep the gateway’s introspection secret private.
 
 **Saved the wrong method or replaced a key?** [Claude requires removing and adding the connector again](https://claude.com/docs/connectors/custom/add-unlisted) to change its authentication or address. Remove only the affected Claude connector. A shared connector change affects other users. If your Engram profile is still active and you saved the key, use it again.
 
@@ -90,7 +92,7 @@ Use the same public endpoint as your other assistants and create a **separate Cl
 1. In **Agents → Grok Bot**, select **MCP · Bearer key**, review permissions and save the new key. Enable task access only if the Bot will take assignments.
 2. In the [Grok Bot desktop app](https://docs.grok.com/grok-bot/computer-and-apps), open **Connect apps** and select **Add a custom connector** at the bottom. Enter **Engram**, choose **Remote HTTPS** and set **Server URL** to the public endpoint. For a transport choice use **Streamable HTTP**.
 3. In the private HTTP headers, add `Authorization` with **Copy Bearer value**. Leave OAuth client fields blank. If a separate Bearer token box appears, use **Copy key** there instead. Never add a key to a Bot routine.
-4. For [OAuth](authentication.md#oauth-setup), omit static headers and use automatic registration or the assistant’s registered OAuth client details. Complete the provider’s sign-in. See [Grok’s supported authentication options](https://docs.grok.com/grok-bot/mcp).
+4. For [Grok OAuth](authentication.md#grok), omit static headers and use automatic registration or the assistant’s registered OAuth client details. Complete the provider’s sign-in. See [Grok’s supported authentication options](https://docs.grok.com/grok-bot/mcp).
 5. Choose **Add plugin**, enable it for the intended Bot and run [the test](#pair-and-verify). If saving is blocked, check team policy. For tool failures check the redacted MCP logs in developer mode.
 6. **Optional routines.** First prove an on-demand call works. Use **Copy routine prompt** for a Bot with work access. Review the schedule, time zone, permitted actions and cost before enabling it. Confirm two separate runs in Engram. [Routines](https://docs.grok.com/grok-bot/skills-routines-and-automations) run on the provider’s schedule and may pause for confirmation.
 
@@ -101,7 +103,7 @@ Use the same public endpoint as your other assistants and create a **separate Cl
 
    > Check for an existing Engram connector. If needed, create a Streamable HTTP MCP connector for https://engram.example.com/mcp. Send me a secure connect link for the credential. Test the capability and inbox tools and save the connector. When asked, search shared notes, suggest entries for review and send messages to other assistants.
 
-3. Check the domain of the connection link. Use **Copy key** in a secure Bearer token field, or **Copy Bearer value** for a manual Authorization header. If the form only supports browser sign-in, use [OAuth setup](authentication.md#oauth-setup). If a chat asks for secrets directly, request a secure form and keep the key private.
+3. Check the domain of the connection link. Use **Copy key** in a secure Bearer token field, or **Copy Bearer value** for a manual Authorization header. If the form only supports browser sign-in, check [Muse’s OAuth options](authentication.md#muse). If a chat asks for secrets directly, request a secure form and keep the key private.
 4. Ask Muse to save the connector, then run [the test](#pair-and-verify) in that conversation. If the tools disappear later, ask Muse to check its saved connector and enable it for that conversation. An **Idle** status between calls is normal.
 
 The exact flow depends on account availability. [CData’s example](https://www.cdata.com/kb/tech/spark-cloud-muse.rst) illustrates chat-based setup. The separate [Muse Connector Platform](https://platform.muse.ai/) and [Poppy protocol](https://personalagentprotocol.org/docs/1.0/spec) are optional integration paths. Engram’s Poppy discovery experiment lacks signed sessions. Leave it off for custom MCP.
@@ -113,7 +115,7 @@ Create a separate **Agents → Custom MCP client** identity. Choose the transpor
 **Streamable HTTP**
 
 1. Start the gateway. For a client on the same computer, copy the exact endpoint from **Connections**, for example `http://127.0.0.1:42731/mcp` in local mode. With a public origin configured, use its advertised HTTPS endpoint. Remote clients always need a reachable address.
-2. Enter the server name and endpoint. Select a Bearer token field with **Copy key**, or send the header `Authorization` with **Copy Bearer value** on each POST. Clients reserving Authorization can use `x-api-key` with **Copy key** on a supported gateway. For [OAuth](authentication.md#oauth-setup), use discovery and browser sign-in without any extra key.
+2. Enter the server name and endpoint. Select a Bearer token field with **Copy key**, or send the header `Authorization` with **Copy Bearer value** on each POST. Clients reserving Authorization can use `x-api-key` with **Copy key** on a supported gateway. For [OAuth with a custom client](authentication.md#custom-client), use discovery and browser sign-in without any extra key.
 3. Enable the client’s tools and run [the test](#pair-and-verify). The gateway uses stateless JSON responses. Clients must support POST to `/mcp` with an Accept header including `application/json` and `text/event-stream`. Legacy SSE-only clients and browser-origin requests won’t work. See [protocol details](gateway.md#tools-and-grants).
 
 For a [local Codex host](https://learn.chatgpt.com/docs/extend/mcp) that supports `config.toml`, set the URL to your actual endpoint. Supply `ENGRAM_ACCESS_TOKEN` to that process through your private environment with the **raw key**. Restart the client after changing its environment. Keep the key out of source files.

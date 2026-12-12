@@ -196,7 +196,11 @@ impl Ui {
             .child(col().gap(px(6.))
                 .child(strong("Connect your assistant", k.text, 15.))
                 .child(label("Choose a service in Agents for its URL, sign-in steps and test. Give each assistant its own credential.", k.soft, 14.)))
-            .child(row().child(self.btn("Manage agents", Msg::Go(Page::Agents), false, cx)));
+            .when(self.gateway["saved"]["keycloak"].is_string() && self.gateway["health"]["oauth"] != true, |d| d.child(label("Keycloak saved. Start the gateway with the public origin to enable OAuth.", k.soft, 14.)))
+            .when(!is_saved, |d| d.child(label("Save the address above to set up OAuth.", k.muted, 14.)))
+            .child(row().flex_wrap().gap(px(8.))
+                .when(is_saved, |d| d.child(self.btn(if self.gateway["saved"]["keycloak"].is_string() {"Manage OAuth"} else {"Set up OAuth"}, open(Sheet::Login,""), false,cx)))
+                .child(self.btn("Manage agents", Msg::Go(Page::Agents), false, cx)));
         let guide = self.setup_guide(service.as_deref(), cx);
         let body = if wide {
             row()

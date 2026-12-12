@@ -56,6 +56,10 @@ pub enum Command {
         operation: String,
         body: String,
     },
+    GatewayLogin {
+        issuer: Option<String>,
+        secret: String,
+    },
     BridgeConfig {
         action: String,
         public_url: String,

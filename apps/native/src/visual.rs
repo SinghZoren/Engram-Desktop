@@ -111,6 +111,17 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                     })
                     .unwrap();
                 render("gateway", cx);
+                handle.update(cx, |ui,w,cx| ui.open_form(Sheet::Login,String::new(),w,cx)).unwrap();
+                render("oauth-setup",cx);
+                handle.update(cx, |ui,w,cx| {
+                    assert!(!ui.can_save_login());
+                    ui.dispatch(Msg::Save, w, cx);
+                    assert!(!ui.busy);
+                    ui.dispatch(Msg::Select("stage","save".into()),w,cx);
+                    assert!(ui.can_save_login());
+                }).unwrap();
+                render("oauth-save",cx);
+                handle.update(cx, |ui,w,cx| ui.dispatch(Msg::Close,w,cx)).unwrap();
                 handle
                     .update(cx, |ui, w, cx| {
                         ui.dispatch(Msg::Filter("ngrok"), w, cx);
@@ -150,6 +161,12 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                     assert!(!ui.busy && ui.sheet == Some(Sheet::Pair));
                     ui.dispatch(Msg::Select("route", "url".into()), w, cx);
                     ui.gateway["health"]["oauth"] = serde_json::json!(true);
+                    let issuer = "https://login.example.org/realms/engram";
+                    ui.gateway["health"]["oauth_issuer"] = serde_json::json!(issuer);
+                    ui.gateway["saved"] = serde_json::json!({"keycloak":issuer});
+                    ui.prefill_login(cx);
+                    assert_eq!(ui.form.get("issuer",cx),issuer);
+                    assert_eq!(ui.form.get("client",cx),"engram-chatgpt");
                     cx.notify();
                 }).unwrap();
                 render("dot-oauth", cx);

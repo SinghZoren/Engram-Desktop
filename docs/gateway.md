@@ -49,6 +49,10 @@ agents.example.org {
 
 For [step-by-step OAuth setup](authentication.md#oauth-setup) use an external authorization server. Engram is the protected resource. The server handles user sign-in, consent, OAuth authorization code with PKCE, client registration appropriate to the assistant, refresh and revocation. Configure resource indicators, issue scope `engram` and target audience `https://agents.example.org/mcp`. The external service must provide [RFC 7662 introspection](https://www.rfc-editor.org/rfc/rfc7662) over HTTPS with a confidential client authenticated using HTTP Basic. This implementation follows the [MCP authorization model](https://modelcontextprotocol.io/specification/latest/basic/authorization). It does not supply an identity provider.
 
+**Keycloak on a Core-managed gateway** can be set up directly under **More → Connections → Set up OAuth**. Save the public origin first. The desktop uses client ID `engram-gateway`, derives the introspection URL from the realm issuer and stores the gateway client secret in the OS credential manager. **Manage OAuth** lets you rotate or remove that credential. Restart the gateway after changes. An existing `ENGRAM_ISSUER` in Core’s environment takes precedence.
+
+For a standalone gateway or a different sign-in service, configure the following in your private service environment.
+
 | Service environment | Purpose |
 | --- | --- |
 | `ENGRAM_PUBLIC_URL` | Public HTTPS origin only, without a path |

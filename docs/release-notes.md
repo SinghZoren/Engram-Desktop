@@ -12,7 +12,9 @@ Open **More → Connections** for [Cloudflare Tunnel, ngrok or custom domain set
 
 **Save settings** remembers your public origin and port locally. Starting the gateway saves them too. For ChatGPT Dot, choose **Server URL** with your public HTTPS endpoint or **Tunnel** with an OpenAI Secure MCP Tunnel ID. Both routes to the protected HTTP gateway need OAuth in ChatGPT. [See the exact setup](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/personal-agents.md#chatgpt-dot).
 
-For Claude, select **No sign-in → Request headers → x-api-key** and paste the raw Engram key. If Claude offers a dedicated **API key** option, choose **Send as → Authorization: Bearer** instead. Use one method. [OAuth](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/authentication.md) requires an external sign-in provider.
+For Claude, select **No sign-in → Request headers → x-api-key** and paste the raw Engram key. If Claude offers a dedicated **API key** option, choose **Send as → Authorization: Bearer** instead. Use one method.
+
+For browser sign-in, open **More → Connections → Set up OAuth**. Follow the [Keycloak walkthrough](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/authentication.md#oauth-setup) once. Link each assistant in **Agents**. Keep existing key connections in place. Restart the gateway when ready to apply changes.
 
 To replace a revoked connection, open **Agents → Revoked access**, pick the old entry and choose **Reconnect**. You can reuse the name. The old inbox stays in your history.
 

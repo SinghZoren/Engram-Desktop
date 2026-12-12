@@ -8,6 +8,7 @@ mod forms;
 mod guides;
 mod hub;
 mod input;
+mod login;
 mod motion;
 mod pages;
 mod storage;
@@ -89,6 +90,8 @@ enum Sheet {
     Local,
     WorkerDetails,
     Key,
+    Login,
+    RemoveLogin,
     Note,
     Edit,
     Automation,
@@ -118,6 +121,7 @@ enum Msg {
     Toggle(&'static str),
     Copy(String),
     Guide(&'static str),
+    KeycloakSite,
     CheckConnection(String),
     Probe,
     Models,
@@ -137,6 +141,7 @@ enum Reply {
     History,
     Details,
     Gateway(&'static str),
+    Login,
     Startup,
     Stop,
     Search,
@@ -402,6 +407,15 @@ impl Ui {
                         app.form.extra = value;
                     }
                     Reply::History | Reply::Details => app.form.extra = value,
+                    Reply::Login => {
+                        let remove = app.sheet == Some(Sheet::RemoveLogin);
+                        app.go(Page::Gateway, cx);
+                        app.toast(if remove {
+                            "Removed. Restart the gateway to stop OAuth."
+                        } else {
+                            "Saved. Restart the gateway to use Keycloak."
+                        }, cx);
+                    }
                     Reply::Gateway(action) => {
                         let editing = app.page == Page::Gateway && app.sheet.is_none();
                         let untouched = !editing || (app.form.get("port", cx) == app.port
@@ -416,6 +430,9 @@ impl Ui {
                             app.toast("Gateway settings saved on this computer", cx);
                         }
                         app.gateway = value;
+                        if app.sheet == Some(Sheet::Pair) {
+                            app.prefill_login(cx);
+                        }
                     }
                     Reply::Startup => app.startup = value.as_bool(),
                     Reply::Stop => {
@@ -559,6 +576,7 @@ impl Ui {
                 cx.write_to_clipboard(ClipboardItem::new_string(value));
                 self.toast("Copied to clipboard", cx)
             }
+            Msg::KeycloakSite => cx.open_url("https://console.cloud-iam.com/"),
             Msg::Guide(path) => cx.open_url(&format!(
                 "https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/{path}"
             )),
