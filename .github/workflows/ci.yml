@@ -43,8 +43,8 @@ jobs:
       - if: ${{ !inputs.draft }}
         run: cargo test --locked
       - run: cargo build --locked ${{ inputs.draft && '--release' || '' }}
-      - run: node tests/headless.mjs
-      - run: node tests/gateway.mjs
+      - run: node scripts/check-headless.mjs
+      - run: node scripts/check-gateway.mjs
       - if: runner.os == 'macOS'
         run: |
           rustup target add x86_64-apple-darwin

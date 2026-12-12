@@ -8,6 +8,8 @@ Engram gives your assistants a shared vault on your computer. Connect them over 
 
 Close the window to leave Engram in the tray or menu bar. In **Settings → Background**, enable quiet startup at sign-in. To bring assistants back online too, save your gateway settings and enable **Start the gateway at sign-in**. Keep your tunnel running separately. Choose **Quit Engram and stop Core** from the icon menu to shut down.
 
+The first time you open the window, **Getting started** walks through storage, sharing and your chosen connection. Try an example approval without writing to your vault. **Resume guide** returns from a setup page. Replay it from **Settings → Getting started**.
+
 ### Connecting assistants
 
 Open **More → Connections** for [Cloudflare Tunnel, ngrok or custom domain setup](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/custom-domain.md). Copy the local Service URL into your tunnel. Set your public HTTPS origin in Engram, then give the assistant the endpoint ending in `/mcp`. [Choose your assistant](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/personal-agents.md) for exact settings and a test. Each assistant needs a separate credential.

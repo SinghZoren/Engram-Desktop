@@ -4,7 +4,7 @@ use super::*;
 use std::path::Path;
 
 pub fn render_test(runtime: Handle, cx: &mut App) {
-    let home = std::env::var_os("ENGRAM_HOME").expect("run through tests/gateway.mjs");
+    let home = std::env::var_os("ENGRAM_HOME").expect("run through scripts/check-gateway.mjs");
     assert!(
         Path::new(&home)
             .file_name()
@@ -45,22 +45,101 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
         cx.background_executor()
             .timer(Duration::from_millis(350))
             .await;
-        cx.update(|cx| {
-            std::fs::create_dir_all("target/visual").unwrap();
-            let render = |file: &str, cx: &mut App| {
-                cx.update_window(handle.into(), |_, w, cx| {
-                    w.refresh();
-                    w.draw(cx).clear(cx);
-                    let frame = w.render_to_image().expect("GPU readback failed");
-                    assert!(
-                        frame.width() >= 820 && frame.height() >= 580,
-                        "Invalid size for {file}"
-                    );
-                    assert!(frame.pixels().any(|p| p != frame.get_pixel(0, 0)));
-                    frame.save(format!("target/visual/{file}.png")).unwrap();
-                })
-                .unwrap();
+        std::fs::create_dir_all("target/visual").unwrap();
+        let render = |file: &str, cx: &mut App| {
+            cx.update_window(handle.into(), |_, w, cx| {
+                w.refresh();
+                w.draw(cx).clear(cx);
+                let frame = w.render_to_image().expect("GPU readback failed");
+                assert!(
+                    frame.width() >= 820 && frame.height() >= 580,
+                    "Invalid size for {file}"
+                );
+                assert!(frame.pixels().any(|p| p != frame.get_pixel(0, 0)));
+                frame.save(format!("target/visual/{file}.png")).unwrap();
+            })
+            .unwrap();
+        };
+        let tasks = cx.update(|cx| {
+            handle.read(cx).unwrap().data["tasks"]
+                .as_array()
+                .unwrap()
+                .clone()
+        });
+        if tasks.is_empty() {
+            use onboarding::Action as Lesson;
+            let tour = |action, cx: &mut App| {
+                handle
+                    .update(cx, |ui, w, cx| ui.dispatch(Msg::Tour(action), w, cx))
+                    .unwrap();
             };
+            cx.update(|cx| {
+                render("welcome", cx);
+                handle
+                    .update(cx, |ui, _, cx| {
+                        ui.ink = Ink::new(true);
+                        cx.notify()
+                    })
+                    .unwrap();
+                render("welcome-dark", cx);
+                handle
+                    .update(cx, |ui, _, cx| {
+                        ui.guide = onboarding::Guide::load();
+                        assert!(ui.guide.visible());
+                        cx.notify();
+                    })
+                    .unwrap();
+                render("tour-welcome", cx);
+                tour(Lesson::Jump(2), cx);
+                tour(Lesson::Review(Some(true)), cx);
+                render("tour-practice", cx);
+                tour(Lesson::Review(Some(false)), cx);
+                tour(Lesson::Jump(3), cx);
+                tour(Lesson::Choose("duet"), cx);
+                render("tour-choose", cx);
+                tour(Lesson::Jump(5), cx);
+                render("tour-claude", cx);
+                tour(Lesson::Visit(Page::Agents), cx);
+                assert!(handle.read(cx).unwrap().guide.paused());
+                render("tour-parked", cx);
+                tour(Lesson::Resume, cx);
+                render("tour-resume", cx);
+                tour(Lesson::Jump(7), cx);
+                render("tour-finish", cx);
+                tour(Lesson::Exit, cx);
+                assert!(!onboarding::Guide::load().visible());
+                tour(Lesson::Resume, cx);
+                assert!(handle.read(cx).unwrap().guide.visible());
+                handle
+                    .update(cx, |ui, w, cx| {
+                        ui.ink = Ink::new(false);
+                        w.resize(size(px(820.), px(580.)));
+                        cx.notify();
+                    })
+                    .unwrap();
+            });
+            cx.background_executor()
+                .timer(Duration::from_millis(350))
+                .await;
+            cx.update(|cx| {
+                render("tour-small", cx);
+                tour(Lesson::Jump(3), cx);
+                render("tour-small-choose", cx);
+                handle
+                    .update(cx, |ui, w, cx| {
+                        ui.ink = Ink::new(true);
+                        w.resize(size(px(1290.), px(836.)));
+                        cx.notify();
+                    })
+                    .unwrap();
+                tour(Lesson::Exit, cx);
+                assert!(!onboarding::Guide::load().visible());
+            });
+            cx.background_executor()
+                .timer(Duration::from_millis(350))
+                .await;
+        }
+        cx.update(|cx| {
             let show = |page: Page, sheet: Option<(Sheet, &str)>, cx: &mut App| {
                 handle
                     .update(cx, |ui, w, cx| {
@@ -80,19 +159,7 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                     })
                     .unwrap();
             };
-            let tasks = handle.read(cx).unwrap().data["tasks"]
-                .as_array()
-                .unwrap()
-                .clone();
             if tasks.is_empty() {
-                render("welcome", cx);
-                handle
-                    .update(cx, |ui, _, cx| {
-                        ui.ink = Ink::new(true);
-                        cx.notify()
-                    })
-                    .unwrap();
-                render("welcome-dark", cx);
                 show(Page::Hub, Some((Sheet::Menu, "")), cx);
                 render("menu", cx);
                 show(Page::Workers, Some((Sheet::Local, "ollama")), cx);

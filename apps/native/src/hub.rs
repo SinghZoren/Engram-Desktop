@@ -318,7 +318,8 @@ impl Ui {
     pub(super) fn hub(&self, w: &Window, cx: &Context<Self>) -> Div {
         let k = self.ink;
         let width = f32::from(w.viewport_size().width);
-        let height = (f32::from(w.viewport_size().height) - 72.).max(500.);
+        let header = if self.guide.paused() { 116. } else { 72. };
+        let height = (f32::from(w.viewport_size().height) - header).max(500.);
         let demo = self.workspace == "demo";
         let nodes = self.nodes();
         let count = nodes.len();
@@ -543,7 +544,7 @@ impl Ui {
     }
 }
 
-fn art(k: Ink, scale: f32, rx: f32, ry: f32, time: f32) -> impl IntoElement {
+pub(super) fn art(k: Ink, scale: f32, rx: f32, ry: f32, time: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, w, _| {
@@ -576,9 +577,10 @@ fn art(k: Ink, scale: f32, rx: f32, ry: f32, time: f32) -> impl IntoElement {
                 let color = ink + glow as u32;
                 dot(w, x, y, if i % 18 == 0 { 1.35 } else { 0.73 }, color);
             }
-            // A subtle falloff behind the core instead of a full-window texture.
+            // Keep the glow inside the canvas even in the shorter welcome view.
+            let glow_scale = scale.min(height * 0.46 / 244.);
             for i in (0..24).rev() {
-                let r = (106. + i as f32 * 6.) * scale;
+                let r = (106. + i as f32 * 6.) * glow_scale;
                 dot(w, 0., 0., r, if k.dark { 0xd3543602 } else { 0xfa784403 });
             }
             for (radius, alpha) in [(0.75, 27), (1., 65), (1.30, 22)] {

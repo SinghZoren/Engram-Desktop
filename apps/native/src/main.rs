@@ -11,6 +11,7 @@ mod input;
 mod instance;
 mod login;
 mod motion;
+mod onboarding;
 mod pages;
 mod storage;
 mod style;
@@ -80,6 +81,7 @@ enum Sheet {
 }
 #[derive(Clone)]
 enum Msg {
+    Tour(onboarding::Action),
     Go(Page),
     Open(Sheet, String),
     Close,
@@ -179,6 +181,7 @@ struct Ui {
     notice: String,
     gateway: Value,
     startup: Option<bool>,
+    guide: onboarding::Guide,
     memory_results: Option<Vec<Value>>,
     port: String,
     origin: String,
@@ -220,6 +223,7 @@ impl Ui {
             notice: String::new(),
             gateway: Value::Null,
             startup: None,
+            guide: Default::default(),
             memory_results: None,
             port: "42731".into(),
             origin: String::new(),
@@ -227,6 +231,7 @@ impl Ui {
     }
     fn new(runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::initial(runtime, window, cx);
+        this.guide = onboarding::Guide::load();
         this.connect("local", cx);
         cx.spawn(async move |this, cx| {
             loop {
@@ -478,6 +483,7 @@ impl Ui {
             return;
         }
         match msg {
+            Msg::Tour(action) => self.handle_tour(action, w, cx),
             Msg::Go(page) => {
                 self.focus.focus(w, cx);
                 self.go(page, cx)
@@ -640,6 +646,13 @@ impl Ui {
     fn keyboard(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
+        if self.guide.visible() && !self.data.is_null() {
+            if let Some(action) = self.guide.shortcut(key) {
+                cx.stop_propagation();
+                self.dispatch(Msg::Tour(action), w, cx);
+            }
+            return;
+        }
         if key == "escape" && self.sheet.is_some() {
             self.dispatch(Msg::Close, w, cx);
             return;

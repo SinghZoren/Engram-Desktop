@@ -6,7 +6,7 @@ Choose **Try demo**. In **Messages**, open a note with **Save to vault**, edit t
 
 ## Personal inbox pickup
 
-Build the desktop, then run `node tests/gateway.mjs --walkthrough` at the repository root. The temporary workspace opens three times. Close each window to advance the clients. Inspect [the live claim](../docs/running-task.png), then the [review](../docs/task-detail.png) and [inbox](../docs/inbox.png). The test checks recovery and disconnection. See [gateway setup](../docs/gateway.md) to use your own client.
+Build the desktop, then run `node scripts/check-gateway.mjs --walkthrough` at the repository root. The temporary workspace opens three times. Close each window to advance the clients. Inspect [the live claim](../docs/running-task.png), then the [review](../docs/task-detail.png) and [inbox](../docs/inbox.png). The test checks recovery and disconnection. See [gateway setup](../docs/gateway.md) to use your own client.
 
 ## Research and review
 

@@ -43,6 +43,8 @@ cargo build --locked
 cargo run --locked -p engram-desktop
 ```
 
+The [first-launch guide](docs/install.md#getting-started) walks you through sharing a note and connecting your first assistant. Reopen it from **Settings → Getting started**.
+
 1. **Try it offline.** Select **Try demo** to explore a separate workspace with sample notes and messages. No account or API key required.
 2. **Choose your drive.** In **Personal**, open **Settings → Vault location → Change folder** to [move your vault](docs/install.md#choose-where-the-vault-lives).
 3. **Connect an assistant.** Open **More → Connections** for the built-in setup guide. Choose [Cloudflare Tunnel, ngrok or a custom domain](docs/custom-domain.md) for cloud access. Choose **Save settings** to remember the address and port. In **Agents**, pick a service for its setup guide. [Choose a key or browser sign-in](docs/authentication.md). For ChatGPT, follow [Set up OAuth](docs/authentication.md#oauth-setup) in Connections once.

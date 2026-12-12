@@ -1067,6 +1067,17 @@ impl Ui {
         }
         view = view
             .child(self.setting(
+                "Getting started",
+                "Walk through your vault, sharing, connections and background settings.",
+                if self.guide.paused() {
+                    "Resume guide"
+                } else {
+                    "Start guide"
+                },
+                Msg::Tour(onboarding::Action::Resume),
+                cx,
+            ))
+            .child(self.setting(
                 "Engram Core",
                 &format!(
                     "Version {}   ·   SQLite   ·   Running independently of this window",
@@ -1142,7 +1153,13 @@ impl Render for Ui {
                     }),
             );
         }
+        if self.guide.visible() {
+            return outer.child(self.tour_view(window, animate, cx));
+        }
         let mut center = col().flex_1().h_full().child(self.topbar(width, cx));
+        if self.guide.paused() {
+            center = center.child(self.resume_bar(cx));
+        }
         if !self.error.is_empty() && self.sheet.is_none() {
             center = center.child(
                 label(self.error.clone(), k.red, 14.)

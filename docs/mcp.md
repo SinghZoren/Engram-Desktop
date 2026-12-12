@@ -36,4 +36,4 @@ A common client configuration follows. Replace the executable path. Consult the 
 
 Results use structured content with a data field or a tool error. This release has **one shared MCP identity**. Every client launched this way can see the same bridge tasks. Only connect mutually trusted clients. A process with full file access under your OS account could also read owner state. Use OS isolation for untrusted software.
 
-`node tests/headless.mjs` exercises a JSON-RPC stdio handshake and every tool against a fresh test daemon. Third-party client products and consumer assistant integrations have not been certified.
+`node scripts/check-headless.mjs` exercises a JSON-RPC stdio handshake and every tool against a fresh test daemon. Third-party client products and consumer assistant integrations have not been certified.

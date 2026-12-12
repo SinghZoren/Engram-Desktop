@@ -13,6 +13,25 @@ Published builds appear under [GitHub Releases](https://github.com/SinghZoren/En
 
 Keep the whole extracted folder in a permanent, private location. The desktop starts its sibling Core process. Closing the window leaves Core and the [tray icon](#optional-automatic-startup) running by default. Before upgrading, choose **Quit Engram and stop Core** in the tray or **Settings → Stop Core**. Replace the application files together. Restart the gateway if you use one. **Connections → Save settings** remembers your port and public origin locally in `gateway-settings.json`. The file stays in your Engram profile when you move the vault. It contains no credentials.
 
+## Getting started
+
+The first time you open the window, Engram offers an eight-step walkthrough. Starting in the tray at sign-in stays quiet. **Skip guide** opens the hub. To replay it, choose **Settings → Getting started → Start guide**.
+
+1. **Welcome** lets you start the guide or explore **Demo**. The sample workspace is separate from Personal.
+2. **Vault** shows the current folder. To use another drive, choose a folder and confirm the move.
+3. **Sharing** lets you practice approving or rejecting an example. Both choices leave the real vault untouched.
+4. **Choose** an assistant, custom MCP client, local model, API worker or the offline path. Choosing only changes the instructions.
+5. **Setup** shows what you need for your choice. For a cloud assistant, open **Connections** to set up the gateway. For offline use, explore **Demo**.
+6. **Access** walks you through permissions, worker credentials or writing a note of your own.
+7. **Test** checks your connection, runs a small worker task or finds the note you saved.
+8. **Daily use** covers background startup, search and the terminal. Select **Open hub** to finish.
+
+When you open a setup page, select **Resume guide** above it to return. Changes you make on those pages, such as saving a real note or connecting an assistant, stay in effect even if you skip the rest of the guide.
+
+Select any chapter or use the arrow keys to move between chapters. On **Choose**, keys 1–8 select a path in reading order. **Enter** advances and **Esc** ends the guide. Closing mid-guide saves your place locally. The profile stores only the current chapter and path in `getting-started.json`, then clears the selection on completion or skip.
+
+![Getting started in Engram with the Claude path selected](getting-started.png)
+
 ## Choose where the vault lives
 
 In **Personal**, open **Settings → Vault location → Change folder**. Choose a parent folder on a local drive. For example, choosing `D:\Projects` creates `D:\Projects\Engram Vault`. Use a folder only your account can access. Avoid network shares, shared folders and synchronized directories.

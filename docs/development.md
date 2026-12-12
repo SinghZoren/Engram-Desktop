@@ -16,8 +16,8 @@ cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --locked
-node tests/headless.mjs
-node tests/gateway.mjs
+node scripts/check-headless.mjs
+node scripts/check-gateway.mjs
 ```
 
 Run the integration clients using Node 24. Add `--walkthrough` to the gateway test for an interactive desktop pass through onboarding, a running assignment and a completed handoff. Close each Engram window to advance.
@@ -28,7 +28,8 @@ The render test replays the same walkthrough through hidden GPUI windows. It rea
 
 ```sh
 cargo build --locked --features engram-desktop/visual-tests
-node tests/gateway.mjs --render-test
+node scripts/check-gateway.mjs --render-test
+node scripts/check-tray.mjs
 ```
 
 Inspect those PNGs before replacing documentation images. The feature is disabled in normal builds.

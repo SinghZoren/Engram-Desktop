@@ -271,6 +271,9 @@ pub fn run(runtime: Handle) {
                     if ui.busy || ui.sheet.is_some() {
                         return;
                     }
+                    if action != Action::Open {
+                        ui.guide.pause();
+                    }
                     match action {
                         Action::Settings => ui.go(Page::Settings, cx),
                         Action::Connections => ui.go(Page::Gateway, cx),
