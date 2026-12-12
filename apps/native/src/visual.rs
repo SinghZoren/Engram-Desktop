@@ -124,6 +124,52 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                 render("gateway-domain", cx);
                 show(Page::Agents, Some((Sheet::Pair, "muse")), cx);
                 render("muse", cx);
+                let mock_gateway = |cx: &mut App| {
+                    handle.update(cx, |ui, _, cx| {
+                        ui.gateway = serde_json::json!({"health":{
+                            "endpoint":"https://engram.example.com/mcp", "api_key_header":true, "oauth":false
+                        }});
+                        cx.notify();
+                    }).unwrap();
+                };
+                show(Page::Agents, Some((Sheet::Pair, "dots")), cx);
+                mock_gateway(cx);
+                handle.update(cx, |ui, w, cx| {
+                    assert_eq!(ui.form.val("mode"), "token");
+                    ui.dispatch(Msg::Toggle("show-guide"), w, cx);
+                }).unwrap();
+                render("dot-key", cx);
+                handle.update(cx, |ui, w, cx| ui.dispatch(Msg::Select("mode", "oauth".into()), w, cx)).unwrap();
+                render("oauth-link", cx);
+                handle.update(cx, |ui, w, cx| ui.dispatch(Msg::Select("mode", "token".into()), w, cx)).unwrap();
+                render("dot-switched", cx);
+                show(Page::Agents, Some((Sheet::Token, "synthetic")), cx);
+                handle.update(cx, |ui, _, cx| {
+                    ui.form.values.insert("platform","duet".into());
+                    ui.form.values.insert("mode","token".into());
+                    ui.form.extra = serde_json::json!({"token":"sample-only"});
+                    cx.notify();
+                }).unwrap();
+                mock_gateway(cx);
+                render("claude-key", cx);
+                handle.update(cx, |ui, w, cx| {
+                    ui.data["agents"] = serde_json::json!([{"id":"old","name":"Claude Duet","enabled":0}]);
+                    ui.data["connections"] = serde_json::json!([{
+                        "agent":"old","platform":"duet","mode":"token","revoked":1,"scopes":"inbox,search"
+                    }]);
+                    ui.open_form(Sheet::Contact, "old".into(), w, cx);
+                    ui.busy = false;
+                    cx.notify();
+                }).unwrap();
+                render("reconnect", cx);
+                show(Page::Agents, Some((Sheet::Pair, "old")), cx);
+                handle.update(cx, |ui, _, cx| {
+                    assert_eq!(ui.form.id, "duet");
+                    assert_eq!(ui.form.get("name", cx), "Claude Duet");
+                    assert_eq!(ui.form.toggles, ["search"]);
+                    assert_eq!(ui.form.val("mode"), "token");
+                    assert!(ui.form.extra.is_null());
+                }).unwrap();
             } else if tasks.len() == 1 {
                 show(Page::Tasks, None, cx);
                 render("running-task", cx);

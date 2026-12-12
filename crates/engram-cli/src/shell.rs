@@ -276,7 +276,15 @@ impl Shell<'_> {
             .await?;
         self.item("Bearer key", field(&result, "token"));
         println!(
-            "  Store it in the connector’s secure credential field. Keep it out of chat.\n  Open More → Connections in Engram to check your gateway URL."
+            "  Keep this key out of chat. Save it in a password manager.\n  Use the raw key in a Bearer field or x-api-key on an updated gateway.\n  A manual Authorization header needs Bearer, a space and the key."
+        );
+        if platform == "duet" {
+            println!(
+                "  Claude reads x-api-key under No sign-in → Request headers. Use one credential only."
+            );
+        }
+        println!(
+            "  Find the /mcp URL in More → Connections. Test in Agents.\n  https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/personal-agents.md"
         );
         self.agents().await?;
         self.selected = Some((field(&result, "id").into(), clean(name)));

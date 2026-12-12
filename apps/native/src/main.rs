@@ -5,6 +5,7 @@ mod cli;
 mod client;
 mod connections;
 mod forms;
+mod guides;
 mod hub;
 mod input;
 mod motion;
@@ -116,7 +117,8 @@ enum Msg {
     Expand(&'static str),
     Toggle(&'static str),
     Copy(String),
-    ConnectionGuide,
+    Guide(&'static str),
+    CheckConnection(String),
     Probe,
     Models,
     Bridge(&'static str),
@@ -352,7 +354,11 @@ impl Ui {
                 let value = match result {
                     Ok(v) => v,
                     Err(e) => {
-                        app.error = e;
+                        app.error = if reply == Reply::Pair && e.contains("UNIQUE constraint failed: agents.workspace, agents.name") {
+                            "That name is still reserved. Use a different name or restart Core with the updated app to reuse a revoked name.".into()
+                        } else {
+                            e
+                        };
                         return;
                     }
                 };
@@ -554,9 +560,13 @@ impl Ui {
                 cx.write_to_clipboard(ClipboardItem::new_string(value));
                 self.toast("Copied to clipboard", cx)
             }
-            Msg::ConnectionGuide => cx.open_url(
-                "https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/custom-domain.md",
-            ),
+            Msg::Guide(path) => cx.open_url(&format!(
+                "https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/{path}"
+            )),
+            Msg::CheckConnection(id) => {
+                self.open_form(Sheet::Contact, id, w, cx);
+                self.form.toggles.push("diagnostics");
+            }
             Msg::Save => {
                 if let Err(e) = self.submit(cx) {
                     self.error = e.to_string()

@@ -133,9 +133,25 @@ impl Ui {
                 }
             }
             Pair => {
-                self.field("name", platform(&id).name, "Assistant name", cx);
-                self.put("mode", if id == "dots" { "oauth" } else { "token" });
-                self.form.toggles.extend(["messages", "search", "propose"]);
+                let previous = find(&self.data, "connections", &id);
+                let display = if !previous["revoked"].is_null() {
+                    self.form.id = string(previous, "platform").into();
+                    self.form
+                        .values
+                        .insert("mode", string(previous, "mode").into());
+                    self.form.toggles = GRANTS
+                        .iter()
+                        .skip(1)
+                        .filter(|(scope, _)| grant_status(previous, scope) != "Restricted")
+                        .map(|(scope, _)| *scope)
+                        .collect();
+                    name(&self.data, &id)
+                } else {
+                    self.put("mode", "token");
+                    self.form.toggles.extend(["messages", "search", "propose"]);
+                    platform(&id).name.into()
+                };
+                self.field("name", &display, "Assistant name", cx);
                 for field in ["issuer", "subject", "client"] {
                     self.field(field, "", "", cx)
                 }
@@ -154,7 +170,7 @@ impl Ui {
                 self.field(
                     "model",
                     if id == "openclaw" {
-                        "openclaw/main"
+                        "openclaw/default"
                     } else {
                         ""
                     },
@@ -480,22 +496,34 @@ impl Ui {
                     .child(self.small("copy", Msg::Copy(endpoint.into()), cx)),
             )
             .child(label(
-                if health["oauth"] == true {
-                    "OAuth enabled"
+                if health["oauth"] == true && health["api_key_header"] == true {
+                    "Bearer, x-api-key and OAuth enabled"
+                } else if health["oauth"] == true {
+                    "Bearer and OAuth enabled"
+                } else if health["api_key_header"] == true {
+                    "Bearer and x-api-key enabled · OAuth off"
                 } else {
-                    "OAuth unavailable on this gateway"
+                    "Bearer keys enabled · OAuth off"
                 },
                 k.muted,
                 13.,
             ))
     }
+
     fn pairing(&self, cx: &Context<Self>) -> Div {
         let f = &self.form;
         let k = self.ink;
         let p = platform(&f.id);
         let modes = choices(&[
             ("token", "MCP · Bearer key"),
-            ("oauth", "MCP · OAuth"),
+            (
+                "oauth",
+                if self.gateway["health"]["oauth"] == true {
+                    "MCP · OAuth"
+                } else {
+                    "MCP · OAuth (setup required)"
+                },
+            ),
             ("manual", "Manual handoff"),
         ]);
         let mut view = col()
@@ -506,23 +534,20 @@ impl Ui {
                     .child(logo(p.id, k, 32.))
                     .child(strong(p.name, k.text, 19.)),
             )
-            .child(label(p.setup, k.soft, 14.).line_height(px(21.)))
             .child(self.input("name", "Display name", cx))
             .child(self.choose("mode", "Connection method", modes, cx));
         if f.val("mode") == "manual" {
-            return view.child(label("You’ll copy tasks and paste replies. This creates a local inbox without connecting to the service.",k.muted,14.));
+            return view.child(label("This creates a local inbox without keys or a network connection. Choose Add manual assistant, then assign a task. Open the task, copy the handoff to the assistant and record its reply here. Manual replies are unverified.",k.muted,14.));
         }
-        view = view.child(self.endpoint(cx));
-        if f.val("mode") == "oauth" {
+        let oauth = f.val("mode") == "oauth";
+        view = view
+            .child(self.endpoint(cx))
+            .child(self.setup_help(p, oauth, cx));
+        if oauth {
             view = view
-                .child(label(
-                    "Use the exact claims from your configured OAuth provider.",
-                    k.muted,
-                    13.,
-                ))
-                .child(self.input("issuer", "Issuer (https)", cx))
-                .child(self.input("subject", "Subject", cx))
-                .child(self.input("client", "Client ID", cx));
+                .child(self.input("issuer", "Issuer URL (iss) from your sign-in provider", cx))
+                .child(self.input("subject", "User ID (sub) from that provider", cx))
+                .child(self.input("client", "Assistant’s OAuth client ID (client_id)", cx));
         }
         view = view.child(section("Access to this workspace", k)).child(
             row()
@@ -561,15 +586,25 @@ impl Ui {
                     cx,
                 )));
         }
+        let oauth = f.val("mode") == "oauth";
+        v = v
+            .child(self.endpoint(cx))
+            .child(self.setup_help(p, oauth, cx));
         if !token.is_empty() {
-            v=v.child(strong("Save your token now",k.accent,16.)).child(label("This token is available only until you leave this panel. Save it in a password manager and enter it in your connector’s credential field. Keep it out of conversations.",k.soft,14.)).child(row().child(self.btn("Copy private token",Msg::Copy(token.into()),true,cx)));
+            v = v.child(col().gap(px(10.))
+                .child(strong("Save this key before leaving", k.text, 16.))
+                .child(label("Keep it in a password manager. It’s only available here. Never paste a key into chat.", k.soft, 14.))
+                .child(row().gap(px(14.))
+                    .child(self.btn("Copy key", Msg::Copy(token.into()), true, cx))
+                    .child(label("Raw key for x-api-key or a Bearer token field", k.soft, 14.).flex_1()))
+                .child(row().gap(px(14.))
+                    .child(self.btn("Copy Bearer value", Msg::Copy(format!("Bearer {token}")), false, cx))
+                    .child(label("For a manual Authorization header", k.soft, 14.).flex_1())));
         }
-        v.child(self.endpoint(cx))
-            .child(label(p.setup, k.soft, 14.))
-            .child(self.connector_copy(f.val("mode") == "oauth", cx))
+        v.child(self.connector_copy(oauth, cx))
             .child(row().child(self.btn(
                 "Check connection",
-                open(Sheet::Contact, &f.id),
+                Msg::CheckConnection(f.id.clone()),
                 false,
                 cx,
             )))
@@ -617,10 +652,12 @@ impl Ui {
         );
         if !c["revoked"].is_null() {
             return v.child(label(
-                "Access revoked. Pair again to reconnect.",
+                "Revoked access stays blocked. Reconnect to review permissions and create a new inbox. Past messages stay with this entry.",
                 k.soft,
                 15.,
-            ));
+            )).child(row().gap(px(10.))
+                .child(self.btn("Reconnect", open(Sheet::Pair, id), true, cx))
+                .child(self.btn("View messages", Msg::Select("thread", id.clone()), false, cx)));
         }
         let manual = c["mode"] == "manual";
         v = v.child(
@@ -687,7 +724,7 @@ impl Ui {
                     )),
             );
             if f.has("diagnostics") {
-                v=v.child(self.endpoint(cx)).child(label(p.setup,k.soft,15.))
+                v=v.child(self.endpoint(cx)).child(self.setup_help(p,c["mode"]=="oauth",cx))
                    .child(self.connector_copy(c["mode"]=="oauth",cx))
                    .child(label("Start a test, then send the test prompt to the assistant. Engram checks for new capability and inbox calls.",k.soft,15.))
                    .child(row().gap(px(10.)).child(self.btn(if f.probe==0{"Start test"}else{"Restart test"},Msg::Probe,true,cx))
@@ -737,7 +774,7 @@ impl Ui {
                 .child(self.btn("Copy setup request", Msg::Copy(text), false, cx))
                 .child(
                     label(
-                        "Includes the endpoint and instructions only.",
+                        "Endpoint and instructions only. No key.",
                         self.ink.muted,
                         14.,
                     )
@@ -1124,13 +1161,13 @@ impl Ui {
         let k = self.ink;
         let f = &self.form;
         let id = &f.id;
-        let mut v = col().gap(px(18.));
+        let mut v = col().gap(px(18.)).child(self.worker_help(sheet, cx));
         match sheet{
  Sheet::Local=>{
  let (_,title,_)=RUNTIMES.iter().find(|r|r.0==id).unwrap_or(&RUNTIMES[3]);
  v=v.child(row().gap(px(12.)).child(logo(id,k,30.)).child(strong(*title,k.text,19.)))
  .child(label("Start the local server first. Engram connects to its OpenAI-compatible API at 127.0.0.1 on the port below.",k.soft,14.))
- .when(id=="openclaw",|d|d.child(label("Enable the chat completions endpoint in OpenClaw. Its gateway may call remote services or tools.",k.accent,14.)))
+ .when(id=="openclaw",|d|d.child(label("Enable chat completions in OpenClaw. Its gateway key can give full operator access, including tools and paid services.",k.accent,14.)))
  .child(self.input("name","Worker name",cx)).child(self.input("port","Local port",cx)).child(self.input("secret","Bearer token, if required",cx))
  .child(self.input("model","Model ID",cx)).child(row().child(self.btn("Find models",Msg::Models,false,cx)));
  if let Some(models)=f.extra.as_array().filter(|r|!r.is_empty()){
@@ -1260,13 +1297,11 @@ impl Ui {
             NewTask => "Create task",
             Post => "Send note",
             Automation => "Save automation",
-            Pair => {
-                if f.val("mode") == "manual" {
-                    "Add manual assistant"
-                } else {
-                    "Create MCP connection"
-                }
-            }
+            Pair => match f.val("mode") {
+                "manual" => "Add manual assistant",
+                "oauth" => "Link identity",
+                _ => "Create key",
+            },
             Note => "Save to vault",
             Edit => "Save changes",
             Key => "Store key",
@@ -1312,7 +1347,7 @@ impl Ui {
             .occlude()
             .max_h(relative(0.91))
             .w(px(
-                if matches!(sheet, Contact | Pair | Task | Local | WorkerDetails) {
+                if matches!(sheet, Contact | Pair | Token | Task | Local | WorkerDetails) {
                     626.
                 } else {
                     570.

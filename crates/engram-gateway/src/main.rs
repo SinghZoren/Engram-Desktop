@@ -5,7 +5,7 @@ use axum::{
     Json, Router,
     body::Body,
     extract::State,
-    http::{Request, StatusCode, header},
+    http::{HeaderMap, Request, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -82,6 +82,26 @@ impl Gateway {
         }
     }
 }
+// Clients that reserve Authorization can send one raw Engram key instead.
+fn credential(h: &HeaderMap) -> Option<&str> {
+    let mut bearer = h.get_all(header::AUTHORIZATION).iter();
+    let mut keys = h.get_all("x-api-key").iter();
+    let token = match (bearer.next(), keys.next()) {
+        (Some(value), None) if bearer.next().is_none() => {
+            value.to_str().ok()?.strip_prefix("Bearer ")?
+        }
+        (None, Some(value)) if keys.next().is_none() => {
+            let key = value.to_str().ok()?;
+            if !key.starts_with("eg_") || key.len() == 3 {
+                return None;
+            }
+            key
+        }
+        _ => return None,
+    };
+    (!token.is_empty() && token.len() <= 8192 && !token.contains([',', ' ', '\t'])).then_some(token)
+}
+
 async fn mcp(State(state): State<Arc<Gateway>>, mut req: Request<Body>) -> Response {
     let h = req.headers();
     if h.get(header::HOST).and_then(|v| v.to_str().ok()) != Some(&state.host)
@@ -89,12 +109,7 @@ async fn mcp(State(state): State<Arc<Gateway>>, mut req: Request<Body>) -> Respo
     {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let Some(token) = h
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .filter(|v| !v.is_empty() && v.len() <= 8192)
-    else {
+    let Some(token) = credential(h) else {
         return state.unauthorized();
     };
     let hash = token_proof(token);
@@ -112,6 +127,7 @@ async fn mcp(State(state): State<Arc<Gateway>>, mut req: Request<Body>) -> Respo
         return state.unauthorized();
     };
     req.headers_mut().remove(header::AUTHORIZATION);
+    req.headers_mut().remove("x-api-key");
     let Ok(connection) = Connection::authenticate(proof).await else {
         return state.unauthorized();
     };
@@ -193,7 +209,7 @@ async fn main() -> Result<()> {
     });
     let router=Router::new()
  .route("/mcp",post(mcp))
- .route("/health",get(|State(g):State<Arc<Gateway>>|async move{Json(json!({"service":"engram-gateway","endpoint":format!("{}/mcp",g.base),"oauth":g.oauth.is_some(),"poppy":g.poppy&&g.oauth.is_some()}))}))
+ .route("/health",get(|State(g):State<Arc<Gateway>>|async move{Json(json!({"service":"engram-gateway","endpoint":format!("{}/mcp",g.base),"api_key_header":true,"oauth":g.oauth.is_some(),"poppy":g.poppy&&g.oauth.is_some()}))}))
  .route("/.well-known/oauth-protected-resource/mcp",get(|State(g):State<Arc<Gateway>>|async move{g.metadata(format!("{}/mcp",g.base))}))
  .route("/.well-known/oauth-protected-resource",get(|State(g):State<Arc<Gateway>>|async move{g.metadata(g.base.clone())}))
  .route("/.well-known/poppy.json",get(discovery))
@@ -215,6 +231,28 @@ async fn main() -> Result<()> {
         .await?;
     Ok(())
 }
+#[test]
+fn accepts_one_unambiguous_credential() {
+    let mut h = HeaderMap::new();
+    assert_eq!(credential(&h), None);
+    for invalid in ["eg_", "oauth", "Bearer eg_key", "eg_key,eg_other"] {
+        h.insert("x-api-key", invalid.parse().unwrap());
+        assert_eq!(credential(&h), None);
+    }
+    h.insert("X-API-Key", "eg_key".parse().unwrap());
+    assert_eq!(credential(&h), Some("eg_key"));
+    h.append("x-api-key", "eg_key".parse().unwrap());
+    assert_eq!(credential(&h), None);
+    h.remove("x-api-key");
+    h.insert(header::AUTHORIZATION, "Bearer oauth".parse().unwrap());
+    assert_eq!(credential(&h), Some("oauth"));
+    h.insert("x-api-key", "eg_key".parse().unwrap());
+    assert_eq!(credential(&h), None);
+    h.remove("x-api-key");
+    h.append(header::AUTHORIZATION, "Bearer eg_key".parse().unwrap());
+    assert_eq!(credential(&h), None);
+}
+
 #[test]
 fn throttles_and_bounds_distinct_callers() {
     let mut b = Budget {

@@ -8,7 +8,11 @@ Engram gives your assistants a shared vault on your computer. Connect them over 
 
 ### Connecting assistants
 
-Open **More → Connections** for [Cloudflare Tunnel, ngrok or custom domain setup](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/custom-domain.md). Copy the local Service URL into your tunnel. Set your public HTTPS origin in Engram, then give the assistant the endpoint ending in `/mcp`. Review permissions and enter credentials only in a secure form.
+Open **More → Connections** for [Cloudflare Tunnel, ngrok or custom domain setup](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/custom-domain.md). Copy the local Service URL into your tunnel. Set your public HTTPS origin in Engram, then give the assistant the endpoint ending in `/mcp`. [Choose your assistant](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/personal-agents.md) for exact settings and a test. Each assistant needs a separate credential.
+
+For Claude, select **No sign-in → Request headers → x-api-key** and paste the raw Engram key. If Claude offers a dedicated **API key** option, choose **Send as → Authorization: Bearer** instead. Use one method. [OAuth](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/authentication.md) requires an external sign-in provider.
+
+To replace a revoked connection, open **Agents → Revoked access**, pick the old entry and choose **Reconnect**. You can reuse the name. The old inbox stays in your history.
 
 This developer preview has no publisher signature or Apple notarization. Check the archive against **SHA256SUMS**. Stop Core from Settings before replacing an older build. The integration tests use simulated clients. Provider accounts and remote OAuth still need live testing.
 

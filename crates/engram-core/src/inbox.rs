@@ -3,6 +3,47 @@ use engram_protocol::{digest, oauth_proof, token_proof};
 const LEASE_MS: i64 = 15 * 60_000;
 const PERMISSIONS: [&str; 5] = ["inbox", "work", "messages", "search", "propose"];
 
+// Keep history attached to the old ID. Only retire its display name when it
+// is reused, in the same transaction as creating the replacement identity.
+async fn reserve_name(db: &mut Db, ws: &str, name: &str) -> Result<()> {
+    validate(name, 60)?;
+    let existing: Option<(String, String, Option<i64>)> = sqlx::query_as(
+        "SELECT a.id, a.name, c.revoked FROM agents a LEFT JOIN connections c ON c.agent=a.id
+         WHERE a.workspace=? AND a.name=?",
+    )
+    .bind(ws)
+    .bind(name.trim())
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some((id, original, revoked)) = existing else {
+        return Ok(());
+    };
+    ensure!(
+        revoked.is_some(),
+        "That name is already in use. Choose another display name or revoke the existing connection first."
+    );
+    let names: Vec<String> = sqlx::query_scalar("SELECT lower(name) FROM agents WHERE workspace=?")
+        .bind(ws)
+        .fetch_all(&mut *db)
+        .await?;
+    let taken: std::collections::HashSet<_> = names.into_iter().collect();
+    for n in 1..=taken.len() + 1 {
+        let suffix = format!(" (revoked {n})");
+        let prefix = original.floor_char_boundary(60 - suffix.len());
+        let archived = format!("{}{}", original[..prefix].trim_end(), suffix);
+        if !taken.contains(&archived.to_ascii_lowercase()) {
+            return changed(exec!(
+                db,
+                "UPDATE agents SET name=? WHERE workspace=? AND id=?",
+                archived,
+                ws,
+                &id
+            ));
+        }
+    }
+    unreachable!()
+}
+
 pub async fn pair(db: &mut Db, ws: &str, command: Command) -> Result<Value> {
     let Command::Pair {
         name,
@@ -37,10 +78,21 @@ pub async fn pair(db: &mut Db, ws: &str, command: Command) -> Result<Value> {
                 validate(field, 512)?;
             }
             ensure!(issuer.starts_with("https://"), "OAuth requires HTTPS");
-            Some(oauth_proof(&issuer, &subject, &client))
+            let proof = oauth_proof(&issuer, &subject, &client);
+            let used: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM connections WHERE fingerprint=?)")
+                    .bind(&proof)
+                    .fetch_one(&mut *db)
+                    .await?;
+            ensure!(
+                !used,
+                "That OAuth identity is already connected. Use a different account or client, or revoke its existing connection first."
+            );
+            Some(proof)
         }
         _ => bail!("Unknown authentication method"),
     };
+    reserve_name(db, ws, &name).await?;
     let id = agents::register(db, ws, &name, "external", "", "").await?;
     let caps = if mode == "manual" {
         "manual"

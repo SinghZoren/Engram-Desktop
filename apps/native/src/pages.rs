@@ -92,9 +92,16 @@ impl Ui {
             Some(("Local models", Msg::Go(Page::Workers))),
             cx,
         ));
-        if !people.is_empty() {
-            view = view.child(section("Your assistants", k));
-            for c in people {
+        for (revoked, title) in [(false, "Your assistants"), (true, "Revoked access")] {
+            let mut group = people
+                .iter()
+                .filter(|c| c["revoked"].is_null() != revoked)
+                .peekable();
+            if group.peek().is_none() {
+                continue;
+            }
+            view = view.child(section(title, k));
+            for c in group {
                 let id = string(c, "agent");
                 let status_text = health(c, Utc::now().timestamp_millis());
                 view = view.child(
@@ -106,10 +113,19 @@ impl Ui {
                         .child(
                             col()
                                 .flex_1()
-                                .child(strong(name(&self.data, id), k.text, 15.))
-                                .child(label(platform(string(c, "platform")).name, k.muted, 13.)),
+                                .child(strong(name(&self.data, id), k.text, 15.).truncate())
+                                .child(label(
+                                    match string(c, "mode") {
+                                        "oauth" => "OAuth",
+                                        "manual" => "Manual handoff",
+                                        _ => "Bearer key",
+                                    },
+                                    k.muted,
+                                    13.,
+                                )),
                         )
-                        .child(status(status_text, k))
+                        .when(revoked, |d| d.child(strong("Reconnect", k.accent, 14.)))
+                        .when(!revoked, |d| d.child(status(status_text, k)))
                         .child(icon("chevron-right", 15., k.muted)),
                 );
             }

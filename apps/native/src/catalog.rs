@@ -36,7 +36,9 @@ pub struct Platform {
     pub name: &'static str,
     pub caption: &'static str,
     pub method: &'static str,
-    pub setup: &'static str,
+    pub guide: &'static str,
+    pub key_help: &'static str,
+    pub oauth_help: &'static str,
     pub color: u32,
 }
 pub const PLATFORMS: [Platform; 5] = [
@@ -46,7 +48,9 @@ pub const PLATFORMS: [Platform; 5] = [
         caption: "OpenAI",
         method: "Workspace plugin",
         color: 0x191919,
-        setup: "On ChatGPT web, choose Plugins → + → Add custom MCP server. Use your public HTTPS endpoint and OAuth, then create a plugin. Check access in the Dot itself. Business or Enterprise/Edu workspace permissions are required. Availability depends on your workspace.",
+        guide: "personal-agents.md#chatgpt-dot",
+        key_help: "In ChatGPT web, go to Plugins → + → Add custom MCP server. Enter the endpoint. Check for a private Bearer or API key field before creating a key. If offered, use Copy key in the Bearer field. Some workspaces don’t offer this option.",
+        oauth_help: "In ChatGPT on the web, open Plugins → + → Add custom MCP server. Choose OAuth and create a plugin. Check access inside your Dot.",
     },
     Platform {
         id: "duet",
@@ -54,7 +58,9 @@ pub const PLATFORMS: [Platform; 5] = [
         caption: "Anthropic",
         method: "Remote MCP",
         color: 0xcf633d,
-        setup: "In Claude, choose Customize → Connectors → Add → Custom → Web. Enter the HTTPS endpoint. Use OAuth or send the Engram token as a Bearer credential under API key or Request headers. Test inside Duet. A fixed credential is shared on organization connectors.",
+        guide: "personal-agents.md#claude-duet",
+        key_help: "In Claude, add a custom connector. Choose API key → Send as → Authorization: Bearer and paste the raw key. If you see only sign-in options, use a request header.",
+        oauth_help: "Choose Sign in now in Claude and sign in with your provider. Leave request headers empty. Test inside the intended chat or Duet.",
     },
     Platform {
         id: "grok",
@@ -62,7 +68,9 @@ pub const PLATFORMS: [Platform; 5] = [
         caption: "xAI",
         method: "Remote MCP",
         color: 0x1f2020,
-        setup: "Add a custom Streamable HTTP MCP server in Grok Bot. Enter your HTTPS endpoint. Use OAuth or set an Authorization bearer header privately in the connector. Verify your Bot before enabling a routine.",
+        guide: "personal-agents.md#grok-bot",
+        key_help: "In Grok Bot, choose Connect apps → Add a custom connector → Remote HTTPS. Enter the endpoint and add an Authorization header. Test before scheduling a routine.",
+        oauth_help: "Add a Streamable HTTP server in Grok Bot. Choose OAuth, complete sign-in and check the tools in your Bot.",
     },
     Platform {
         id: "muse",
@@ -70,7 +78,9 @@ pub const PLATFORMS: [Platform; 5] = [
         caption: "Meta",
         method: "Custom MCP",
         color: 0x3267d9,
-        setup: "Ask Muse in chat to create a custom connector for Engram. Use the HTTPS endpoint and enter your bearer key only in the secure connection form.",
+        guide: "personal-agents.md#meta-muse",
+        key_help: "Ask Muse to connect Engram using the setup request. Enter the key only in the secure form it opens. Keep secrets out of chat.",
+        oauth_help: "Send the setup request to Muse. Follow the secure sign-in link it provides and approve access with your provider.",
     },
     Platform {
         id: "custom",
@@ -78,7 +88,9 @@ pub const PLATFORMS: [Platform; 5] = [
         caption: "Other assistants",
         method: "HTTP or stdio",
         color: 0x617373,
-        setup: "Use the /mcp address with an Authorization bearer header or OAuth. For local stdio use engram-gateway --stdio with ENGRAM_ACCESS_TOKEN injected into the process.",
+        guide: "personal-agents.md#custom-mcp-client",
+        key_help: "For HTTP, send the Authorization header on each request. For local stdio, run engram-gateway --stdio with the raw key in ENGRAM_ACCESS_TOKEN.",
+        oauth_help: "Choose Streamable HTTP and OAuth in your client. Sign in with the provider and allow the engram scope. Local stdio requires a key.",
     },
 ];
 pub fn platform(id: &str) -> &'static Platform {
@@ -188,7 +200,7 @@ pub fn health(c: &Value, now: i64) -> &'static str {
     } else if now - auth < 300000 {
         "Authenticated"
     } else {
-        "Disconnected"
+        "Idle"
     }
 }
 pub fn delivery(m: &Value, d: &Value) -> &'static str {
@@ -279,7 +291,7 @@ mod tests {
     fn connection_recency_does_not_override_revocation() {
         let mut c = json!({"mode":"token","active":500_000,"authenticated":500_000});
         assert_eq!(health(&c, 510_000), "Recently active");
-        assert_eq!(health(&c, 810_000), "Disconnected");
+        assert_eq!(health(&c, 810_000), "Idle");
         c["revoked"] = json!(520_000);
         assert_eq!(health(&c, 530_000), "Revoked");
     }

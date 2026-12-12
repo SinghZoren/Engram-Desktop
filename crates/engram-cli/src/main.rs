@@ -59,19 +59,23 @@ enum Personal {
         #[arg(long, default_value_t = 42731)]
         port: u16,
     },
-    /// Create a scoped identity and show its access token once on stdout.
+    /// Create a fresh inbox. In token mode, save the key from stdout now.
     Pair {
         name: String,
-        #[arg(long, default_value = "custom")]
+        #[arg(long, default_value = "custom", value_parser = ["dots", "duet", "grok", "muse", "custom"])]
         platform: String,
-        #[arg(long, default_value = "token")]
+        /// Use token for a key, oauth for an external identity or manual for copy and paste.
+        #[arg(long, default_value = "token", value_parser = ["token", "oauth", "manual"])]
         mode: String,
         #[arg(long, value_delimiter = ',', default_value = "inbox,work")]
         scopes: Vec<String>,
+        /// OAuth provider URL (iss).
         #[arg(long, default_value = "")]
         issuer: String,
+        /// OAuth user identifier (sub).
         #[arg(long, default_value = "")]
         subject: String,
+        /// OAuth client_id belonging to the assistant.
         #[arg(long, default_value = "")]
         client: String,
     },

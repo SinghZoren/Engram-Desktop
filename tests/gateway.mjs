@@ -79,7 +79,7 @@ async function stop(child) {
   await done;
 }
 const version = "2025-11-25";
-function client({ id, token }) {
+function client({ id, token }, keyHeader = false) {
   let seq = 0;
   const request = (payload, extra = {}) =>
     fetch(base + "/mcp", {
@@ -88,7 +88,7 @@ function client({ id, token }) {
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
         "MCP-Protocol-Version": version,
-        Authorization: "Bearer " + token,
+        ...(keyHeader ? { "x-api-key": token } : { Authorization: "Bearer " + token }),
         ...extra,
       },
       body: JSON.stringify(payload),
@@ -219,6 +219,13 @@ try {
   let first = client(a),
     second = client(b);
   assert.equal((await client({ token: "eg_invalid" }).request({})).status, 401);
+  assert.equal((await (await fetch(base + "/health")).json()).api_key_header, true);
+  const alt = client(a, true);
+  await alt.connect();
+  assert.equal((await first.request({}, { "x-api-key": b.token })).status, 401);
+  assert.equal((await client({ token: "Bearer " + a.token }, true).request({})).status, 401);
+  assert.equal((await client({ token: "eg_invalid" }, true).request({})).status, 401);
+  await alt.call("memory.search", { query: "" }, true);
   assert.equal(
     (await first.request({}, { Origin: "https://example.org" })).status,
     403,
@@ -424,7 +431,36 @@ try {
   console.log("Scoped stdio and revocation within an open session passed.");
   assert.equal((await first.request({})).status, 401);
   assert.equal((await second.call("agent.get_capabilities")).agent, b.id);
-  console.log("Immediate revocation passed. Other connection unaffected.");
+  assert.equal((await alt.request({})).status, 401);
+  assert.throws(() => pair("Muse", "muse", "inbox"), /name is already in use/);
+  const replacement = pair("Claude", "duet", "inbox");
+  assert.notEqual(replacement.id, a.id);
+  const fresh = client(replacement, true);
+  await fresh.connect();
+  assert.equal((await first.request({})).status, 401);
+  assert.equal((await alt.request({})).status, 401);
+  assert.equal((await fresh.call("inbox.list")).length, 0);
+  assert(state().connections.find((c) => c.agent === a.id).revoked);
+  cli("personal", "revoke", replacement.id);
+  const again = pair("  CLAUDE  ", "duet", "inbox");
+  await client(again).connect();
+  assert.equal((await fresh.request({})).status, 401);
+  assert.equal((await second.call("agent.get_capabilities")).agent, b.id);
+  const names = cli("agents", "list");
+  for (const [id, name] of [[a.id, "Claude (revoked 1)"], [replacement.id, "Claude (revoked 2)"]]) {
+    const archived = names.find((agent) => agent.id === id);
+    assert.equal(archived.enabled, 0);
+    assert.equal(archived.name, name);
+  }
+  const oauth = (name) => cli("personal", "pair", name, "--mode", "oauth",
+    "--issuer", "https://auth.example.org", "--subject", "user", "--client", "app");
+  const longName = "猫".repeat(20);
+  const original = oauth(longName);
+  assert.throws(() => oauth("Same grant"), /already connected/);
+  cli("personal", "revoke", original.id);
+  assert.notEqual(oauth(longName).id, original.id);
+  assert(Buffer.byteLength(cli("agents","list").find((x) => x.id === original.id).name) <= 60);
+  console.log("Key headers, revocation, name reuse, OAuth binding and isolated replacement inboxes passed.");
 } finally {
   await stop(pipe);
   await stop(desktop);

@@ -22,7 +22,7 @@ fn https_origin(value: &str) -> Option<&str> {
     .then_some(origin)
 }
 
-fn step(n: u8, title: &str, text: &str, k: Ink) -> Div {
+pub(super) fn step(n: u8, title: &str, text: &str, k: Ink) -> Div {
     row()
         .items_start()
         .gap(px(13.))
@@ -78,16 +78,33 @@ impl Ui {
             .rounded(px(22.))
             .bg(rgb(k.side))
             .p(px(24.))
-            .child(row().justify_between()
-                .child(strong("Cloud setup", k.text, 18.))
-                .child(self.hit("connection-guide", Msg::ConnectionGuide, cx)
-                    .gap(px(5.)).px(px(7.)).h(px(30.))
-                    .child(strong("Full guide", k.accent, 14.))
-                    .child(icon("arrow-up-right", 15., k.accent))))
+            .child(
+                row()
+                    .justify_between()
+                    .child(strong("Cloud setup", k.text, 18.))
+                    .child(
+                        self.hit("connection-guide", Msg::Guide("custom-domain.md"), cx)
+                            .gap(px(5.))
+                            .px(px(7.))
+                            .h(px(30.))
+                            .child(strong("Full guide", k.accent, 14.))
+                            .child(icon("arrow-up-right", 15., k.accent)),
+                    ),
+            )
             .child(self.tabs(&METHODS, cx))
             .child(steps)
             .child(rule(k))
-            .child(label("These steps use a Bearer key. For OAuth, follow the full guide to enable discovery.", k.muted, 13.))
+            .child(
+                self.hit("auth-guide", Msg::Guide("authentication.md"), cx)
+                    .gap(px(6.))
+                    .h(px(30.))
+                    .child(strong(
+                        "Using a key or signing in with OAuth?",
+                        k.accent,
+                        14.,
+                    ))
+                    .child(icon("arrow-up-right", 15., k.accent)),
+            )
     }
 
     pub(super) fn gateway_view(&self, wide: bool, cx: &Context<Self>) -> Div {
