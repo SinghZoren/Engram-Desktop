@@ -1,5 +1,7 @@
 # Use a key or sign in with OAuth
 
+**Using ChatGPT Dot?** The [hosted plugin form](personal-agents.md#chatgpt-dot) needs OAuth with this gateway. Choose **Server URL** for existing HTTPS routes, including Cloudflare Tunnel. Choose **Tunnel** for an OpenAI Secure MCP Tunnel ID.
+
 For a private assistant that accepts keys, choose **MCP · Bearer key**. Engram generates a different key for each inbox. If the assistant requires browser sign-in, or several people need separate identities, use [OAuth](#oauth-setup).
 
 [ChatGPT Dot](personal-agents.md#chatgpt-dot) · [Claude](personal-agents.md#claude-duet) · [Grok Bot](personal-agents.md#grok-bot) · [Muse](personal-agents.md#meta-muse) · [Custom clients](personal-agents.md#custom-mcp-client)

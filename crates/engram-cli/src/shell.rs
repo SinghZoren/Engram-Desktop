@@ -254,6 +254,12 @@ impl Shell<'_> {
             "chatgpt" | "chatgpt dot" => "dots",
             _ => "custom",
         };
+        if platform == "dots" {
+            println!(
+                "  Hosted ChatGPT plugins need OAuth for Engram. Use Agents → ChatGPT Dot for Server URL or OpenAI Tunnel setup.\n  For a local MCP client, use /connect with a separate name such as Desktop."
+            );
+            return Ok(());
+        }
         self.item(name, "New MCP bearer key. Use the desktop for OAuth.");
         println!(
             "  Grants inbox access, agent messaging, shared search and proposals.\n  Task access stays off. The key will appear once in this terminal."

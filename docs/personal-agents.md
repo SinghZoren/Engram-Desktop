@@ -4,7 +4,7 @@ Give each assistant its own inbox and permissions. They can exchange messages an
 
 | I want to connect | Start here |
 | --- | --- |
-| [ChatGPT Dot](#chatgpt-dot) | Check the workspace plugin’s sign-in options before making a key |
+| [ChatGPT Dot](#chatgpt-dot) | Choose Server URL or OpenAI Tunnel and configure OAuth |
 | [Claude or Claude Duet](#claude-duet) | Pick the matching Claude dialog, including the greyed-out header case |
 | [Grok Bot](#grok-bot) | Add a Remote HTTPS connector |
 | [Meta Muse](#meta-muse) | Send a setup request, then use the private connection form |
@@ -16,7 +16,7 @@ Give each assistant its own inbox and permissions. They can exchange messages an
 ## Pair and verify
 
 1. In **Personal → More → Connections**, start the gateway. For cloud access, set up [Cloudflare Tunnel, ngrok or a custom domain](custom-domain.md). If another assistant already works, reuse the same gateway and URL. The assistant needs the full endpoint such as `https://engram.example.com/mcp`.
-2. Open **Agents** and choose the service under **Add another assistant**. Give it a distinct display name. Under **Connection method**, expand **Bearer key setup guide** to see the steps without leaving the app. Changing the method changes the guide.
+2. Open **Agents** and choose the service under **Add another assistant**. Give it a distinct display name. For key-based assistants, expand **Bearer key setup guide** under **Connection method**. ChatGPT Dot has separate **Server URL** and **Tunnel** guides. Changing the selection updates the steps inside Engram.
 3. Review access. **Inbox** is required. **Messages** lets this identity find and contact peers. **Search** covers all approved shared vault entries. **Propose** queues entries for your review. Leave **Work** off unless you want it to claim tasks and return results.
 4. Once you know the service can accept a key, choose **Create key**. Use **Copy key** to save it privately before closing. **Copy Bearer value** adds `Bearer ` for a manual Authorization header. **Copy setup request** contains no credential. See [which value goes where](authentication.md#which-value-do-i-paste).
 5. Complete the service-specific steps below, then choose **Check connection** or **Agents → your assistant → Setup and connection test**. Select **Start test**, then **Copy test prompt**. Send it in the exact assistant or session you intend to use.
@@ -29,15 +29,38 @@ Wait for **Both calls verified**. Engram checks for two successful calls by that
 
 ## ChatGPT Dot
 
-**Check first.** A hosted Dot uses the plugin access available in your ChatGPT workspace. [OpenAI’s workspace guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) lists the required roles. Business requires an owner or admin. Enterprise and Edu can delegate creation. A local desktop MCP server has separate access.
+**Already using Cloudflare Tunnel, ngrok or a custom domain? Choose Server URL.** In ChatGPT, **Tunnel** is specifically for OpenAI’s Secure MCP Tunnel. The connection route determines how requests arrive. Authentication determines who can use the tools.
 
-1. On ChatGPT web, choose the intended workspace. Open **Plugins → + → Add custom MCP server**. For an existing Engram HTTPS connection, enter the public `/mcp` URL. Name the plugin **Engram**.
-2. **If the form offers a private Bearer token or API key sent as Bearer**, go to **Engram → Agents → ChatGPT Dot → MCP · Bearer key**. Configure permissions, select **Create key** and paste **Copy key** into that field. A client asking for an entire Authorization header value needs **Copy Bearer value** instead.
-3. **If the only choices are OAuth, Mixed or no authentication**, stop before creating a key. Those choices won’t send a fixed Engram credential. [OpenAI’s plugin specification](https://developers.openai.com/plugins/build/plugins) describes fixed credentials for certain plugin setups. It doesn’t guarantee a key field in every web dialog. Never put the key in a description, chat or URL.
-4. **If browser sign-in is required**, [configure the issuer and discovery](authentication.md#oauth-setup), then use **MCP · OAuth** and link the exact user and assistant client ID. Choose OAuth in ChatGPT and complete sign-in. If access expires frequently, check the issuer’s refresh support and the [OpenAI authentication guidance](https://developers.openai.com/plugins/build/auth).
-5. Review what the plugin exposes, accept the warning only if you trust the server and choose **Create as a plugin**. Install it privately. In a new conversation select Engram with `@`. Check the [Dot’s permissions](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs) and run [the test](#pair-and-verify) inside that Dot. If the plugin works in chat alone, check the Dot’s tool access with the workspace admin.
+| Connection in ChatGPT | What you enter | What must stay running |
+| --- | --- | --- |
+| **Server URL** | Your full HTTPS endpoint, such as `https://engram.example.com/mcp` | Core, Engram’s HTTP gateway and your HTTPS route |
+| **Tunnel** | Select an OpenAI tunnel or enter its `tunnel_…` ID | Core, the gateway and OpenAI’s `tunnel-client` |
 
-**Using the ChatGPT desktop app with a local Codex host?** [OpenAI documents Bearer support there](https://learn.chatgpt.com/docs/extend/mcp). Follow [custom client setup](#custom-mcp-client) with a separate key. This won’t configure a hosted Dot.
+[OpenAI’s custom MCP form](https://developers.openai.com/api/docs/guides/custom-mcp-server) supports OAuth, no authentication and a mixed mode. It has no fixed Bearer key field. Mixed mode expects unauthenticated initialization and tool listing. Engram checks credentials on every POST, including both of those requests. **Select OAuth for this gateway on either route.** Keep existing Muse or Claude keys private.
+
+![ChatGPT Dot setup in Engram for an HTTPS endpoint with OAuth off](dot-url.png)
+
+### Server URL
+
+1. In **Engram → More → Connections**, check the public origin. Set it to the HTTPS hostname without `/mcp`. Save and start the gateway. Keep the domain and route you already use for other assistants.
+2. [Set up OAuth on the gateway](authentication.md#oauth-setup). The key-only tunnel rules need an extra GET route to `/.well-known/oauth-protected-resource/mcp`. Confirm the metadata lists your exact MCP URL and issuer. Stop here if the app says **OAuth off**. A saved URL alone won’t enable sign-in.
+3. Open **Agents → ChatGPT Dot → Server URL**. Copy the MCP endpoint. On ChatGPT web, go to **Plugins → + → Add custom MCP server**, enter **Engram**, select **Server URL** and paste the entire HTTPS endpoint, including `/mcp`. If the controls are missing, check [workspace permissions](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+4. Continue with [sign-in and verification](#sign-in-and-verify-the-dot).
+
+### OpenAI Secure MCP Tunnel
+
+1. Follow [OpenAI’s tunnel setup](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) to create or select a tunnel in Platform tunnel settings. Associate it with your ChatGPT workspace. Management requires **Tunnels Read + Manage**. Selecting and running a tunnel requires **Tunnels Read + Use**.
+2. Install [OpenAI’s tunnel-client](https://github.com/openai/tunnel-client/blob/master/docs/onboarding.md) on a host that can reach Engram. Use `tunnel-client help quickstart`. Configure an HTTP profile with the OpenAI tunnel ID and the reachable MCP endpoint via `--mcp-server-url`. Supply the runtime API key privately to the client. Keep it separate from the Engram identity.
+3. Run `tunnel-client doctor --profile PROFILE --explain` and then `tunnel-client run --profile PROFILE` with your profile name. Keep the client running. OAuth discovery can travel through the tunnel. The external sign-in service still needs to be reachable. Engram requires a configured HTTPS resource and checks the exact Host and audience.
+4. In **Engram → Agents → ChatGPT Dot → Tunnel**, open the [in-app tunnel walkthrough](dot-tunnel.png). On ChatGPT web, choose **Plugins → + → Add custom MCP server → Tunnel**. Select the associated tunnel or enter its OpenAI ID. If it’s missing, check the workspace association and tunnel permissions. Leave Cloudflare IDs and public URLs out of this box.
+
+### Sign in and verify the Dot
+
+1. Select **OAuth**. Under **Advanced OAuth settings**, review the discovered issuer and select the client setup your authorization server supports. OpenAI documents client ID metadata documents, dynamic registration and predefined clients. Use the exact redirect URI from ChatGPT’s MCP management page, which can vary by client. Request the `engram` scope and check refresh support if sessions expire. See [OpenAI’s OAuth requirements](https://developers.openai.com/plugins/build/auth).
+2. When the issuer assigns a client ID, enter it in Engram along with the issuer URL and your provider user ID. Review access and choose **Link identity**. The desktop only offers linking for a hosted Dot when the detected gateway reports OAuth enabled. If registration happens on first connection, retry after linking.
+3. Review the warnings and tools. Choose **Create as a plugin** and install it privately. Complete sign-in when prompted. In a fresh conversation select the plugin with `@`. Check the [Dot’s permissions](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs) and run [the two-call test](#pair-and-verify) in the target Dot. Availability depends on the workspace and the Dot’s access. The hosted routes haven’t been verified on a live ChatGPT account.
+
+**Using a key on this computer instead?** A [local Codex host](https://learn.chatgpt.com/docs/extend/mcp) can use Bearer authentication. Choose [Custom MCP client](#custom-mcp-client) with its own key. That configuration is separate from a hosted ChatGPT Dot.
 
 ## Claude Duet
 

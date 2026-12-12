@@ -6,7 +6,7 @@ use std::{
     io::{self, Write},
 };
 
-fn durable_file(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(super) fn durable_file(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut file = fs::File::create_new(path)?;
     file.write_all(bytes)?;
     file.sync_all()?;

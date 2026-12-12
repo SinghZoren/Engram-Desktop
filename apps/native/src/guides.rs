@@ -8,6 +8,12 @@ fn assistant_steps(p: &catalog::Platform, oauth: bool, key_header: bool) -> Vec<
         "Create a private key",
         "Review permissions, choose Create key and save it in a password manager before closing. Use a separate key per assistant. If you already saved one, use that key. If lost, revoke just this entry and reconnect.",
     );
+    if p.id == "dots" && !oauth {
+        return vec![(
+            "Use the hosted setup",
+            "A fixed key cannot authenticate the ChatGPT web plugin. Use an OAuth identity for the hosted Dot. A separate local MCP client can use a key.",
+        )];
+    }
     let mut steps = Vec::new();
     if p.id != "custom" || oauth {
         steps.push(("Use the public endpoint", "In More → Connections, start the gateway with a public HTTPS origin and a tunnel or proxy. Copy the MCP endpoint ending in /mcp. A cloud app can’t reach 127.0.0.1."));
@@ -19,22 +25,13 @@ fn assistant_steps(p: &catalog::Platform, oauth: bool, key_header: bool) -> Vec<
             ("Enable discovery", "Allow GET /.well-known/oauth-protected-resource/mcp alongside POST /mcp. Restart and check that Connections says OAuth is enabled."),
             ("Link one identity", "Enter the provider’s exact issuer URL, your user ID (sub) and the assistant’s client_id. The gateway’s introspection client is separate. Review access and choose Link identity. Keep secrets out of these fields."),
         ]);
-    } else if p.id != "dots" {
+    } else {
         steps.push(CREATE_KEY);
     }
     match p.id {
         "dots" => {
-            steps.push(("Open ChatGPT on the web", "In the intended workspace, open Plugins → + → Add custom MCP server. Name it Engram and enter the HTTPS endpoint. If the control is missing, ask the workspace admin about custom MCP access."));
-            if oauth {
-                steps.push(("Authorize the plugin", "Select OAuth and use the registration method supported by your issuer. Follow the provider’s sign-in page and approve access to Engram."));
-            } else {
-                steps.extend([
-                    ("Check for a private key field", "Look for Bearer token, API key sent as Bearer or a private Authorization header. If none appears, stop here. Neither No authentication nor Mixed sends a fixed key. A desktop MCP connection alone won’t connect a hosted Dot."),
-                    CREATE_KEY,
-                    ("Enter the credential", "Use Copy key in a Bearer token field or API key set to Bearer. Use Copy Bearer value in a manual Authorization header. Keep the key out of the URL, prompt and plugin description."),
-                ]);
-            }
-            steps.push(("Install and enable", "Review the permissions, choose Create as a plugin and install it. Start a new conversation, select Engram with @ and check access inside the intended Dot. Keep the plugin private while testing."));
+            steps.push(("Configure ChatGPT sign-in", "In ChatGPT web, open Plugins → + → Add custom MCP server. Use OAuth. In Advanced OAuth settings, review discovery, choose the client registration method your issuer supports and check the engram scope. Register the exact redirect URL ChatGPT shows."));
+            steps.push(("Install and enable", "Review access, choose Create as a plugin and install it. Select Engram with @ in a new conversation and check access inside the intended Dot."));
         }
         "duet" => {
             steps.push(("Add the web connector", "Open Claude’s Connectors directory → Add → Add custom connector. Choose Web if prompted. Enter Engram and the endpoint, then Continue. A saved connector needs to be removed and added again to change credentials."));
@@ -120,7 +117,54 @@ impl Ui {
         guide
     }
 
+    fn dot_help(&self, cx: &Context<Self>) -> Div {
+        let k = self.ink;
+        let tunnel = self.form.val("route") == "tunnel";
+        let enabled = self.gateway["health"]["oauth"] == true;
+        let p = platform("dots");
+        let mut routes = row().gap(px(8.));
+        for (id, title) in [("url", "Server URL"), ("tunnel", "Tunnel")] {
+            routes = routes.child(self.btn(
+                title,
+                Msg::Select("route", id.into()),
+                (id == "tunnel") == tunnel,
+                cx,
+            ));
+        }
+        let mut steps = assistant_steps(p, true, false);
+        if tunnel {
+            steps.splice(0..1, [
+                ("Create an OpenAI Secure MCP Tunnel", "In OpenAI Platform tunnel settings, create a tunnel and associate the target ChatGPT workspace. Creation needs Tunnels Read + Manage. Running or selecting it needs Read + Use."),
+                ("Run OpenAI’s tunnel-client", "Configure an HTTP profile on a host that can reach the MCP endpoint. Supply the OpenAI tunnel ID, runtime API key and server URL through the official setup. Run doctor and keep the client running. The runtime key is separate from Engram authentication."),
+                ("Select Tunnel in ChatGPT", "Under Connection choose the listed tunnel or enter its tunnel_… ID. The OAuth provider must still be reachable. This route hasn’t been tested with a live ChatGPT workspace."),
+            ]);
+        } else {
+            steps.insert(1, ("Select Server URL in ChatGPT", "Paste the full public HTTPS address ending in /mcp. Cloudflare Tunnel, ngrok and custom HTTPS domains all use Server URL. Keep the tunnel or proxy running."));
+        }
+        let mut view = col().gap(px(12.))
+            .child(strong("Connection in ChatGPT", k.text, 15.))
+            .child(routes)
+            .child(label(if tunnel {
+                "Select an OpenAI Secure MCP Tunnel or enter its tunnel_… ID. Cloudflare and ngrok addresses go under Server URL."
+            } else {
+                "Use Server URL for a public HTTPS endpoint, including Cloudflare Tunnel and ngrok. Paste the entire URL ending in /mcp."
+            }, k.soft, 14.));
+        if !tunnel {
+            view = view.child(self.endpoint(cx));
+        }
+        view.child(col().gap(px(10.)).p(px(16.)).rounded(px(16.)).bg(rgb(k.side))
+            .child(strong(if enabled {"Authentication · OAuth"} else {"Set up OAuth before connecting"}, k.text, 15.))
+            .child(label("ChatGPT’s web form has no fixed key field. Engram requires sign-in even to list tools, so neither No authentication nor Mixed works. Both routes need OAuth.", k.soft, 14.))
+            .child(self.walkthrough(if tunnel {"OpenAI Tunnel guide"} else {"Server URL guide"}, &steps, p.guide, cx))
+            .child(row().flex_wrap().gap(px(8.))
+                .child(self.btn("OAuth setup", Msg::Guide("authentication.md#oauth-setup"), false, cx))
+                .when(!enabled, |d| d.child(self.btn("Connections", Msg::Go(Page::Gateway), false, cx)))))
+    }
+
     pub(super) fn setup_help(&self, p: &catalog::Platform, oauth: bool, cx: &Context<Self>) -> Div {
+        if p.id == "dots" && oauth {
+            return self.dot_help(cx);
+        }
         let k = self.ink;
         let health = &self.gateway["health"];
         let key_header = health["api_key_header"] == true;
@@ -257,7 +301,10 @@ mod tests {
         for p in &PLATFORMS {
             let keys = assistant_steps(p, false, true);
             let oauth = assistant_steps(p, true, true);
-            assert!(keys.iter().any(|(s, _)| *s == "Create a private key"));
+            assert_eq!(
+                keys.iter().any(|(s, _)| *s == "Create a private key"),
+                p.id != "dots"
+            );
             assert!(oauth.iter().any(|(s, _)| *s == "Link one identity"));
             assert!(!oauth.iter().any(|(_, s)| s.contains("Copy key")));
             assert_ne!(keys, oauth);

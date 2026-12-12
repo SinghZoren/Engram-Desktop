@@ -101,7 +101,13 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                 handle
                     .update(cx, |ui, _, cx| {
                         ui.filter = connections::METHODS[0];
+                        ui.restore_gateway_fields(&serde_json::json!({
+                            "port":42731, "health":null, "saved":{"port":51001,"public_url":"https://engram.example.com"}
+                        }));
                         ui.gateway_form(cx);
+                        assert_eq!(ui.form.get("origin",cx),"https://engram.example.com");
+                        assert_eq!(ui.form.get("port",cx),"51001");
+                        ui.gateway = serde_json::json!({"saved":{"port":51001,"public_url":"https://engram.example.com"}});
                     })
                     .unwrap();
                 render("gateway", cx);
@@ -134,15 +140,26 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                 };
                 show(Page::Agents, Some((Sheet::Pair, "dots")), cx);
                 mock_gateway(cx);
+                render("dot-url", cx);
                 handle.update(cx, |ui, w, cx| {
-                    assert_eq!(ui.form.val("mode"), "token");
-                    ui.dispatch(Msg::Toggle("show-guide"), w, cx);
+                    ui.dispatch(Msg::Select("route", "tunnel".into()), w, cx);
                 }).unwrap();
-                render("dot-key", cx);
+                render("dot-tunnel", cx);
+                handle.update(cx, |ui, w, cx| {
+                    ui.dispatch(Msg::Save, w, cx);
+                    assert!(!ui.busy && ui.sheet == Some(Sheet::Pair));
+                    ui.dispatch(Msg::Select("route", "url".into()), w, cx);
+                    ui.gateway["health"]["oauth"] = serde_json::json!(true);
+                    cx.notify();
+                }).unwrap();
+                render("dot-oauth", cx);
+                show(Page::Agents, Some((Sheet::Pair, "duet")), cx);
+                mock_gateway(cx);
+                render("claude-before", cx);
                 handle.update(cx, |ui, w, cx| ui.dispatch(Msg::Select("mode", "oauth".into()), w, cx)).unwrap();
                 render("oauth-link", cx);
                 handle.update(cx, |ui, w, cx| ui.dispatch(Msg::Select("mode", "token".into()), w, cx)).unwrap();
-                render("dot-switched", cx);
+                render("claude-switched", cx);
                 show(Page::Agents, Some((Sheet::Token, "synthetic")), cx);
                 handle.update(cx, |ui, _, cx| {
                     ui.form.values.insert("platform","duet".into());

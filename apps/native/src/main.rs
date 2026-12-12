@@ -136,7 +136,7 @@ enum Reply {
     Models,
     History,
     Details,
-    Gateway { detect: bool },
+    Gateway(&'static str),
     Startup,
     Stop,
     Search,
@@ -347,7 +347,7 @@ impl Ui {
                     return;
                 }
                 if form_epoch != app.form_epoch
-                    && !matches!(reply, Reply::Startup | Reply::Gateway { .. } | Reply::Stop)
+                    && !matches!(reply, Reply::Startup | Reply::Gateway(_) | Reply::Stop)
                 {
                     return;
                 }
@@ -385,7 +385,9 @@ impl Ui {
                     Reply::Pair => {
                         let platform = app.form.id.clone();
                         let mode = app.form.val("mode").to_owned();
+                        let route = app.form.val("route").to_owned();
                         app.dismiss();
+                        app.form.values.insert("route", route);
                         app.sheet = Some(Sheet::Token);
                         app.form.values.insert("platform", platform);
                         app.form.values.insert("mode", mode);
@@ -400,23 +402,20 @@ impl Ui {
                         app.form.extra = value;
                     }
                     Reply::History | Reply::Details => app.form.extra = value,
-                    Reply::Gateway { detect } => {
-                        if let Some(port) = value["port"].as_u64() {
-                            app.port = port.to_string();
+                    Reply::Gateway(action) => {
+                        let editing = app.page == Page::Gateway && app.sheet.is_none();
+                        let untouched = !editing || (app.form.get("port", cx) == app.port
+                            && app.form.get("origin", cx) == app.origin);
+                        if matches!(action, "detect" | "save" | "start") {
+                            app.restore_gateway_fields(&value);
+                            if editing && (action != "detect" || untouched) {
+                                app.gateway_form(cx);
+                            }
                         }
-                        if detect
-                            && app.origin.is_empty()
-                            && let Some(endpoint) = value["health"]["endpoint"].as_str()
-                            && endpoint.starts_with("https://")
-                            && let Some(origin) = endpoint.strip_suffix("/mcp")
-                        {
-                            app.origin = origin.to_owned();
+                        if action == "save" {
+                            app.toast("Gateway settings saved on this computer", cx);
                         }
                         app.gateway = value;
-                        // Keep the next port and origin editable across status checks and stops.
-                        if detect && app.page == Page::Gateway && app.sheet.is_none() {
-                            app.gateway_form(cx)
-                        }
                     }
                     Reply::Startup => app.startup = value.as_bool(),
                     Reply::Stop => {

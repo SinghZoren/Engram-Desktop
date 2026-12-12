@@ -6,7 +6,7 @@ Start with the [assistant walkthroughs](personal-agents.md) or [credential and O
 
 ## Local setup
 
-Open **More → Connections** in Personal, choose a port and start the gateway. Check status shows the loopback response. Only a gateway launched by this daemon can be stopped from the desktop. For terminal operation, start `engram-daemon` and use the following in a second shell with the binary directory on PATH.
+Open **More → Connections** in Personal, choose a port and start the gateway. **Save settings** stores the port and public origin in `gateway-settings.json` inside the local Engram profile. A successful managed start saves them too. Saving during a session changes only the next start. Clearing the origin and saving returns the next start to local mode unless the service has an explicit environment override. **Check status** shows the loopback response. Only a gateway launched by this daemon can be stopped from the desktop. For terminal operation, start `engram-daemon` and use the following in a second shell with the binary directory on PATH.
 
 ```sh
 engram personal gateway start --port 42731
@@ -15,6 +15,8 @@ engram personal pair Claude --platform duet --scopes inbox,work,messages,propose
 engram personal pair Muse --platform muse --scopes inbox,work,search
 engram personal inbox
 ```
+
+To save an address without starting a listener, run `engram personal gateway save --port 42731 --public-url https://engram.example.com`. Inspect `saved` with `engram personal gateway detect`. The desktop restores both fields even after Core restarts. The CLI’s explicit `start` command uses its own flags and saves the resulting settings, so include `--public-url` on a public start. No service starts solely because a preference exists.
 
 Each token command writes JSON containing a new ID and secret to the terminal once. Avoid shell transcripts, shared terminals and screenshots. The desktop wizard is preferable for interactive setup. Put each credential in a different secure client configuration. Use `http://127.0.0.1:42731/mcp` with `Authorization: Bearer <token>`, JSON requests and `Accept: application/json, text/event-stream`. Use the exact host and port. The transport is stateless, POST-only and returns JSON. Client-side reconnects need no saved HTTP session. Browser-originated MCP calls are rejected. Compatible local clients can instead run `engram-gateway --stdio` with `ENGRAM_ACCESS_TOKEN` injected into the client process and the same `ENGRAM_HOME` as Core.
 

@@ -45,7 +45,7 @@ cargo run --locked -p engram-desktop
 
 1. **Try it offline.** Select **Try demo** to explore a separate workspace with sample notes and messages. No account or API key required.
 2. **Choose your drive.** In **Personal**, open **Settings → Vault location → Change folder** to [move your vault](docs/install.md#choose-where-the-vault-lives).
-3. **Connect an assistant.** Open **More → Connections** for the built-in setup guide. Choose [Cloudflare Tunnel, ngrok or a custom domain](docs/custom-domain.md) for cloud access. In **Agents**, pick a service and expand **Bearer key setup guide** for exact steps. [Compare keys and OAuth](docs/authentication.md).
+3. **Connect an assistant.** Open **More → Connections** for the built-in setup guide. Choose [Cloudflare Tunnel, ngrok or a custom domain](docs/custom-domain.md) for cloud access. Choose **Save settings** to remember the address and port. In **Agents**, pick a service for its setup guide. [Compare keys and OAuth](docs/authentication.md).
 
 <p align="center">
   <a href="docs/vault-dark.png"><img width="49%" src="docs/vault-dark.png" alt="Vault with an approved caption preference and a private note"></a>

@@ -11,7 +11,7 @@ Published builds appear under [GitHub Releases](https://github.com/SinghZoren/En
 | macOS Intel | `shasum -a 256 Engram-macOS-x64.tar.gz` | `Engram/Engram.app` |
 | Linux x64 | `sha256sum Engram-Linux-x64.tar.gz` | `Engram/engram-desktop` |
 
-Keep the whole extracted folder in a permanent, private location. The desktop starts its sibling Core process. Closing the window leaves Core running for other clients. Before upgrading, choose **Settings → Stop Core** and close Engram. Replace the application files together. Restart the gateway if you use one.
+Keep the whole extracted folder in a permanent, private location. The desktop starts its sibling Core process. Closing the window leaves Core running for other clients. Before upgrading, choose **Settings → Stop Core** and close Engram. Replace the application files together. Restart the gateway if you use one. **Connections → Save settings** remembers your port and public origin locally in `gateway-settings.json`. The file stays in your Engram profile when you move the vault. It contains no credentials.
 
 ## Choose where the vault lives
 

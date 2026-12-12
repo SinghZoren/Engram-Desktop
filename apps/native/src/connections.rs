@@ -45,6 +45,20 @@ pub(super) fn step(n: u8, title: &str, text: &str, k: Ink) -> Div {
 }
 
 impl Ui {
+    pub(super) fn restore_gateway_fields(&mut self, value: &Value) {
+        let saved = &value["saved"];
+        if let Some(port) = saved["port"].as_u64().or_else(|| value["port"].as_u64()) {
+            self.port = port.to_string();
+        }
+        if let Some(origin) = saved["public_url"].as_str() {
+            self.origin = origin.to_owned();
+        } else if let Some(endpoint) = value["health"]["endpoint"].as_str()
+            && let Some(origin) = endpoint.strip_suffix("/mcp").and_then(https_origin)
+        {
+            self.origin = origin.into();
+        }
+    }
+
     fn setup_guide(&self, service: Option<&str>, cx: &Context<Self>) -> Div {
         let k = self.ink;
         let origin = self.form.get("origin", cx);
@@ -153,6 +167,13 @@ impl Ui {
             actions = actions.child(self.btn("Start gateway", Msg::Bridge("start"), true, cx));
         }
         actions = actions.child(self.btn("Check status", Msg::Bridge("status"), false, cx));
+        let is_saved = self.gateway["saved"]["port"]
+            .as_u64()
+            .map(|p| p.to_string())
+            .as_deref()
+            == Some(port.as_str())
+            && self.gateway["saved"]["public_url"].as_str()
+                == Some(self.form.get("origin", cx).as_str());
         let controls = col().gap(px(16.))
             .when(wide, |d| d.w(px(360.)).flex_none())
             .child(row().justify_between()
@@ -162,13 +183,19 @@ impl Ui {
             .child(self.input("port", "Loopback port", cx))
             .child(col().gap(px(6.)).child(strong("Service URL", k.soft, 13.)).child(address))
             .child(self.input("origin", "Public origin for the next start", cx))
-            .child(label("Leave blank for local use. A public origin needs a separate tunnel or proxy.", k.muted, 14.))
+            .child(label("Leave blank for local use. Start gateway saves both fields on this computer.", k.muted, 14.))
+            .child(if is_saved {
+                row().gap(px(8.)).child(icon("check", 16., k.green)).child(label("Saved for next start", k.soft, 14.))
+            } else {
+                row().gap(px(10.)).child(self.btn("Save settings", Msg::Bridge("save"), false, cx))
+                  .child(label("Applies on next start", k.muted, 13.).flex_1())
+            })
             .child(actions)
             .when(live, |d| d.child(self.endpoint(cx)))
             .child(rule(k))
             .child(col().gap(px(6.))
                 .child(strong("Connect your assistant", k.text, 15.))
-                .child(label("Use the HTTPS endpoint ending in /mcp. Give each assistant its own key in a secure form, then run its connection test in Agents.", k.soft, 14.)))
+                .child(label("Choose a service in Agents for its URL, sign-in steps and test. Give each assistant its own credential.", k.soft, 14.)))
             .child(row().child(self.btn("Manage agents", Msg::Go(Page::Agents), false, cx)));
         let guide = self.setup_guide(service.as_deref(), cx);
         let body = if wide {

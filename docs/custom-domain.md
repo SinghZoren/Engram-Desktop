@@ -8,6 +8,10 @@ Open **Personal → More → Connections**. Under **Cloud setup**, choose **one*
 | [ngrok](#ngrok) | You want to try a free assigned hostname without changing DNS. |
 | [Custom domain](#custom-domain) | You manage your own HTTPS proxy or want to attach a domain to another tunnel service. |
 
+Choose **Save settings** to remember the port and public origin on this computer. **Start gateway** saves the fields on success too. Saved settings survive a restart while the listener stays off until you start it. To change a running gateway, save the new values and restart the gateway.
+
+**Connecting ChatGPT Dot?** All three routes on this page use **Server URL** in ChatGPT. Its **Tunnel** option requires an OpenAI Secure MCP Tunnel ID. [Set up OAuth and discovery](personal-agents.md#chatgpt-dot) before testing a hosted Dot.
+
 **Which URL goes where?** Replace `engram.example.com` with your public hostname. Use the actual port from Engram.
 
 | Field | Example |
@@ -74,7 +78,7 @@ curl -i https://engram.example.com/health
 | POST returns 404 | Check the exact path `/mcp` without a trailing slash. Opening a link in a browser sends a GET instead of a POST. |
 | Offline or 502 | Check that Core, the gateway and the tunnel are running on the same machine and using the same port. |
 
-In **Agents**, choose an assistant, grant only the permissions it needs and create a **separate key for each assistant**. They can share the same public MCP URL. Check [which value goes in the client’s credential field](authentication.md#which-value-do-i-paste). If Claude blocks `authorization`, see [the Claude steps](personal-agents.md#claude-duet). Keep keys out of chats, screenshots and URLs.
+In **Agents**, choose an assistant and grant only the permissions it needs. For clients that accept keys, create a **separate key for each assistant**. They can share the same public MCP URL. Check [which value goes in the client’s credential field](authentication.md#which-value-do-i-paste). If Claude blocks `authorization`, see [the Claude steps](personal-agents.md#claude-duet). Keep keys out of chats, screenshots and URLs.
 
 Use **Setup and connection test → Start test → Copy test prompt**. Send the prompt to that assistant and confirm fresh capability and inbox calls in Engram. See [assistant-specific instructions](personal-agents.md).
 

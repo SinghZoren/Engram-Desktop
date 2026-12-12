@@ -33,8 +33,9 @@ impl Ui {
         self.field("port", &port, "42731", cx);
         self.field("origin", &origin, "https://engram.example.com", cx);
     }
-    pub(super) fn bridge(&mut self, action: &str, cx: &mut Context<Self>) {
-        let port = if self.page == Page::Gateway && self.sheet.is_none() && action != "stop" {
+    pub(super) fn bridge(&mut self, action: &'static str, cx: &mut Context<Self>) {
+        let editing = self.page == Page::Gateway && self.sheet.is_none();
+        let port = if editing && action != "stop" {
             self.form.get("port", cx)
         } else {
             self.port.clone()
@@ -43,28 +44,23 @@ impl Ui {
             self.error = "Enter a port from 1024 to 65535.".into();
             return;
         };
-        if self.page == Page::Gateway && self.sheet.is_none() && action != "detect" {
-            self.origin = self.form.get("origin", cx);
-            if action == "start" && self.origin.trim_end_matches('/').ends_with("/mcp") {
-                self.error =
-                    "Remove /mcp from the public origin. Engram adds it to the assistant URL."
-                        .into();
-                return;
-            }
+        let public_url = if editing && matches!(action, "save" | "start") {
+            self.form.get("origin", cx)
+        } else {
+            String::new()
+        };
+        if public_url.trim_end_matches('/').ends_with("/mcp") {
+            self.error =
+                "Remove /mcp from the public origin. Engram adds it to the assistant URL.".into();
+            return;
         }
         self.call(
             Command::BridgeConfig {
                 action: action.into(),
                 port,
-                public_url: if action == "start" {
-                    self.origin.clone()
-                } else {
-                    String::new()
-                },
+                public_url,
             },
-            Reply::Gateway {
-                detect: action == "detect",
-            },
+            Reply::Gateway(action),
             cx,
         )
     }
@@ -151,6 +147,9 @@ impl Ui {
                     self.form.toggles.extend(["messages", "search", "propose"]);
                     platform(&id).name.into()
                 };
+                if self.form.id == "dots" && self.form.val("mode") != "manual" {
+                    self.put("mode", "oauth");
+                }
                 self.field("name", &display, "Assistant name", cx);
                 for field in ["issuer", "subject", "client"] {
                     self.field(field, "", "", cx)
@@ -535,14 +534,40 @@ impl Ui {
                     .child(strong(p.name, k.text, 19.)),
             )
             .child(self.input("name", "Display name", cx))
-            .child(self.choose("mode", "Connection method", modes, cx));
+            .when(p.id != "dots", |d| {
+                d.child(self.choose("mode", "Connection method", modes, cx))
+            })
+            .when(p.id == "dots" && f.val("mode") == "manual", |d| {
+                d.child(row().child(self.btn(
+                    "Back to ChatGPT plugin",
+                    Msg::Select("mode", "oauth".into()),
+                    false,
+                    cx,
+                )))
+            });
         if f.val("mode") == "manual" {
             return view.child(label("This creates a local inbox without keys or a network connection. Choose Add manual assistant, then assign a task. Open the task, copy the handoff to the assistant and record its reply here. Manual replies are unverified.",k.muted,14.));
         }
         let oauth = f.val("mode") == "oauth";
         view = view
-            .child(self.endpoint(cx))
+            .when(p.id != "dots", |d| d.child(self.endpoint(cx)))
             .child(self.setup_help(p, oauth, cx));
+        if p.id == "dots" {
+            view = view.child(
+                row()
+                    .gap(px(12.))
+                    .child(self.btn(
+                        "Manual handoff",
+                        Msg::Select("mode", "manual".into()),
+                        false,
+                        cx,
+                    ))
+                    .child(self.btn("Local MCP client", open(Sheet::Pair, "custom"), false, cx)),
+            );
+            if self.gateway["health"]["oauth"] != true {
+                return view;
+            }
+        }
         if oauth {
             view = view
                 .child(self.input("issuer", "Issuer URL (iss) from your sign-in provider", cx))
@@ -588,7 +613,7 @@ impl Ui {
         }
         let oauth = f.val("mode") == "oauth";
         v = v
-            .child(self.endpoint(cx))
+            .when(p.id != "dots", |d| d.child(self.endpoint(cx)))
             .child(self.setup_help(p, oauth, cx));
         if !token.is_empty() {
             v = v.child(col().gap(px(10.))
@@ -601,7 +626,7 @@ impl Ui {
                     .child(self.btn("Copy Bearer value", Msg::Copy(format!("Bearer {token}")), false, cx))
                     .child(label("For a manual Authorization header", k.soft, 14.).flex_1())));
         }
-        v.child(self.connector_copy(oauth, cx))
+        v.when(p.id != "dots", |d| d.child(self.connector_copy(oauth, cx)))
             .child(row().child(self.btn(
                 "Check connection",
                 Msg::CheckConnection(f.id.clone()),
@@ -724,8 +749,8 @@ impl Ui {
                     )),
             );
             if f.has("diagnostics") {
-                v=v.child(self.endpoint(cx)).child(self.setup_help(p,c["mode"]=="oauth",cx))
-                   .child(self.connector_copy(c["mode"]=="oauth",cx))
+                v=v.when(p.id!="dots", |d| d.child(self.endpoint(cx))).child(self.setup_help(p,c["mode"]=="oauth",cx))
+                   .when(p.id!="dots", |d| d.child(self.connector_copy(c["mode"]=="oauth",cx)))
                    .child(label("Start a test, then send the test prompt to the assistant. Engram checks for new capability and inbox calls.",k.soft,15.))
                    .child(row().gap(px(10.)).child(self.btn(if f.probe==0{"Start test"}else{"Restart test"},Msg::Probe,true,cx))
                           .child(self.btn("Copy test prompt",Msg::Copy(TEST.into()),false,cx)));
@@ -1297,6 +1322,12 @@ impl Ui {
             NewTask => "Create task",
             Post => "Send note",
             Automation => "Save automation",
+            Pair if f.id == "dots"
+                && f.val("mode") != "manual"
+                && self.gateway["health"]["oauth"] != true =>
+            {
+                return None;
+            }
             Pair => match f.val("mode") {
                 "manual" => "Add manual assistant",
                 "oauth" => "Link identity",

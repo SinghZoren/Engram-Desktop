@@ -148,7 +148,19 @@ try {
   await stop(gateway);
   const manage = (action) =>
     cli("personal", "gateway", action, "--port", String(port));
+  const preferences = { port, public_url: "https://agents.example.org" };
+  const save = (origin) => cli("personal", "gateway", "save", "--port", String(port), "--public-url", origin);
+  assert.equal(manage("detect").saved, null);
+  assert.deepEqual(save("https://Agents.example.org/").saved, preferences);
+  assert.equal(manage("detect").health, null);
+  for (const origin of ["https://agents.example.org/mcp", "http://example.org", "https://a@agents.example.org", "https://example.org/?secret=test"]) {
+    assert.throws(() => save(origin));
+    assert.deepEqual(manage("detect").saved, preferences);
+  }
+  assert.equal(save("").saved.public_url, "");
   assert.equal(manage("start").health.service, "engram-gateway");
+  assert.deepEqual(save(preferences.public_url).saved, preferences);
+  assert.equal(manage("status").health.endpoint, base + "/mcp");
   assert.equal(manage("status").managed, true);
   assert.equal(manage("stop").health, null);
   assert.throws(() =>
@@ -176,6 +188,17 @@ try {
   );
   assert.equal((await fetch(base + "/mcp", { method: "POST" })).status, 403);
   assert.equal(manage("stop").health, null);
+  await stop(core);
+  const cleanRestart = { ...env };
+  delete cleanRestart.ENGRAM_GATEWAY_PORT;
+  core = spawn(exe("engram-daemon"), [], { env: cleanRestart, stdio: "inherit" });
+  await ready(() => cli("status").protocol === 1);
+  const restored = cli("personal", "gateway", "detect");
+  assert.equal(restored.port, port);
+  assert.deepEqual(restored.saved, preferences);
+  assert.equal(restored.health, null);
+  assert.equal(restored.managed, false);
+  console.log("Gateway settings survived Core restart without starting a listener.");
   gateway = run("engram-gateway");
   await ready(async () => (await fetch(base + "/health")).ok);
   // Exercise OAuth resource metadata and gated experimental discovery in isolation.

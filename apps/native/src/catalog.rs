@@ -49,8 +49,8 @@ pub const PLATFORMS: [Platform; 5] = [
         method: "Workspace plugin",
         color: 0x191919,
         guide: "personal-agents.md#chatgpt-dot",
-        key_help: "In ChatGPT web, go to Plugins → + → Add custom MCP server. Enter the endpoint. Check for a private Bearer or API key field before creating a key. If offered, use Copy key in the Bearer field. Some workspaces don’t offer this option.",
-        oauth_help: "In ChatGPT on the web, open Plugins → + → Add custom MCP server. Choose OAuth and create a plugin. Check access inside your Dot.",
+        key_help: "ChatGPT web has no fixed key field. A local MCP client is a separate connection.",
+        oauth_help: "Choose Server URL or an OpenAI Secure MCP Tunnel in ChatGPT. Use OAuth for Engram.",
     },
     Platform {
         id: "duet",
