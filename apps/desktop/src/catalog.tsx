@@ -25,7 +25,7 @@ export const platforms: Record<
     label: "Remote MCP",
     info: "Add a connector in Claude and check whether Duet can use it on your account.",
     steps:
-      "In Claude, open Customize → Connectors → Add → Custom → Web. Add the public MCP URL, authorize the connector and enable it for this chat. Run the test in Duet itself. A successful Claude chat alone doesn’t verify Duet.",
+      "In Claude, open Customize → Connectors → Add → Custom → Web. Add your public MCP URL. Choose OAuth or send the Engram token as Bearer under API key or Request headers. Test in Duet itself.",
   },
   grok: {
     name: "Grok Bot",

@@ -188,3 +188,20 @@ test("the runtime selector opens the selected loopback adapter", async () => {
   expect(form.getByDisplayValue("openclaw/main")).toBeTruthy();
   expect(received).toEqual([]);
 });
+
+test("Duet supports a personal bearer credential and explains shared connector scope", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: /Claude Duet/ }));
+  const form = within(screen.getByRole("dialog"));
+  expect(form.getByText(/share a fixed credential/)).toBeTruthy();
+  await user.click(form.getByRole("button", { name: "Generate token" }));
+  expect(received).toContainEqual(
+    expect.objectContaining({
+      op: "pair",
+      platform: "duet",
+      mode: "token",
+      scopes: ["inbox", "work"],
+    }),
+  );
+});

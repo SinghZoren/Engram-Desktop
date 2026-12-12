@@ -377,11 +377,7 @@ const routine =
 export function Pair({ platform }: { platform: string }) {
   const { ws, open, close } = useUI();
   const [mode, choose] = useState(
-    platform === "muse" || platform === "dots"
-      ? "manual"
-      : platform === "custom"
-        ? "token"
-        : "oauth",
+    platform === "muse" || platform === "dots" ? "manual" : "token",
   );
   const [created, set] = useState<{ id: string; token?: string }>(),
     [busy, wait] = useState(false),
@@ -450,10 +446,19 @@ export function Pair({ platform }: { platform: string }) {
           </p>
           {mode !== "manual" && (
             <>
-              <p>
-                {remote ||
-                  "Start a gateway in Connections to get its endpoint."}
-              </p>
+              {remote &&
+              (platform === "custom" || remote.startsWith("https://")) ? (
+                <div className="row between">
+                  <code>{remote}</code>
+                  <CopyText value={remote} label="Copy URL" />
+                </div>
+              ) : (
+                <p>
+                  {platform === "custom"
+                    ? "Start a gateway in Connections to get its endpoint."
+                    : "Set up an HTTPS endpoint in Connections. This cloud assistant cannot access localhost."}
+                </p>
+              )}
               <p>
                 Access stays unverified until an authenticated tool call
                 arrives.
@@ -514,7 +519,7 @@ export function Pair({ platform }: { platform: string }) {
               {platform !== "muse" && (
                 <option value="oauth">Remote MCP · OAuth</option>
               )}
-              {["grok", "custom"].includes(platform) && (
+              {["duet", "grok", "custom"].includes(platform) && (
                 <option value="token">MCP · Bearer token</option>
               )}
             </select>
@@ -536,6 +541,14 @@ export function Pair({ platform }: { platform: string }) {
                   identity only.
                 </p>
               </div>
+              {platform === "duet" && mode === "token" && (
+                <p>
+                  For a personal Claude account, send the Engram token as an
+                  Authorization bearer credential. Team and Enterprise
+                  connectors share a fixed credential across the organization.
+                  Use OAuth for separate identities.
+                </p>
+              )}
               {mode === "oauth" && (
                 <>
                   <p>
