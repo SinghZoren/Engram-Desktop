@@ -2,6 +2,7 @@ use chrono::{DateTime, Local};
 use serde_json::Value;
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Page {
+    Hub,
     Agents,
     Tasks,
     Inbox,
@@ -14,7 +15,8 @@ pub enum Page {
     Settings,
 }
 use Page::*;
-pub const PAGES: [(Page, &str, &str); 10] = [
+pub const PAGES: [(Page, &str, &str); 11] = [
+    (Hub, "Hub", "activity"),
     (Tasks, "Tasks", "list-checks"),
     (Inbox, "Agent inbox", "inbox"),
     (Team, "Team activity", "messages-square"),

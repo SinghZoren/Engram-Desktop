@@ -8,11 +8,6 @@ pub const SANS: &str = if cfg!(target_os = "windows") {
 } else {
     "DejaVu Sans"
 };
-pub const SERIF: &str = if cfg!(target_os = "linux") {
-    "DejaVu Serif"
-} else {
-    "Georgia"
-};
 #[derive(Copy, Clone)]
 pub struct Ink {
     pub paper: u32,
@@ -32,29 +27,29 @@ impl Ink {
     pub fn new(dark: bool) -> Self {
         if dark {
             Self {
-                paper: 0x1b1e20,
-                side: 0x151719,
-                text: 0xf0eee7,
-                soft: 0xc6c7c5,
-                muted: 0x9fa4a5,
-                rule: 0x35393a,
-                hover: 0x282c2e,
-                active: 0x37332f,
-                accent: 0xff9266,
-                green: 0x72c4a0,
+                paper: 0x0e1015,
+                side: 0x16191f,
+                text: 0xf2f3f6,
+                soft: 0xc9cbd2,
+                muted: 0x989da9,
+                rule: 0x292c34,
+                hover: 0x1c1f27,
+                active: 0x252934,
+                accent: 0xff986e,
+                green: 0x70dcb1,
                 red: 0xf58979,
                 dark,
             }
         } else {
             Self {
-                paper: 0xfefdf9,
-                side: 0xf3f2ec,
-                text: 0x242825,
-                soft: 0x494e49,
-                muted: 0x6b716c,
-                rule: 0xe2e3db,
-                hover: 0xf6f5ef,
-                active: 0xe4e5dc,
+                paper: 0xfafbfd,
+                side: 0xf0f2f7,
+                text: 0x171a24,
+                soft: 0x404454,
+                muted: 0x656b7b,
+                rule: 0xe0e3ea,
+                hover: 0xf0f2f7,
+                active: 0xe7eaf2,
                 accent: 0xb54420,
                 green: 0x237555,
                 red: 0xb53730,
@@ -83,7 +78,6 @@ pub fn icon(id: &str, s: f32, c: u32) -> Svg {
         "check" => include_bytes!("../icons/check.svg"),
         "chevron-down" => include_bytes!("../icons/chevron-down.svg"),
         "chevron-right" => include_bytes!("../icons/chevron-right.svg"),
-        "chevrons-up-down" => include_bytes!("../icons/chevrons-up-down.svg"),
         "circle-check" => include_bytes!("../icons/circle-check.svg"),
         "circle-dot" => include_bytes!("../icons/circle-dot.svg"),
         "circle" => include_bytes!("../icons/circle.svg"),
@@ -98,12 +92,10 @@ pub fn icon(id: &str, s: f32, c: u32) -> Svg {
         "lmstudio" => include_bytes!("../icons/lmstudio.svg"),
         "lock" => include_bytes!("../icons/lock.svg"),
         "messages-square" => include_bytes!("../icons/messages-square.svg"),
-        "moon" => include_bytes!("../icons/moon.svg"),
         "muse" => include_bytes!("../icons/muse.svg"),
         "notebook-text" => include_bytes!("../icons/notebook-text.svg"),
         "ollama" => include_bytes!("../icons/ollama.svg"),
         "openclaw" => include_bytes!("../icons/openclaw.svg"),
-        "panel-left" => include_bytes!("../icons/panel-left.svg"),
         "play" => include_bytes!("../icons/play.svg"),
         "plus" => include_bytes!("../icons/plus.svg"),
         "repeat-2" => include_bytes!("../icons/repeat-2.svg"),
@@ -111,7 +103,6 @@ pub fn icon(id: &str, s: f32, c: u32) -> Svg {
         "settings" => include_bytes!("../icons/settings.svg"),
         "shield-check" => include_bytes!("../icons/shield-check.svg"),
         "square-pen" => include_bytes!("../icons/square-pen.svg"),
-        "sun" => include_bytes!("../icons/sun.svg"),
         "users" => include_bytes!("../icons/users.svg"),
         "x" => include_bytes!("../icons/x.svg"),
         _ => include_bytes!("../icons/unplug.svg"),
@@ -155,9 +146,7 @@ pub fn strong(s: impl Into<SharedString>, c: u32, n: f32) -> Div {
     label(s, c, n).font_weight(FontWeight::SEMIBOLD)
 }
 pub fn display(s: impl Into<SharedString>, ink: Ink) -> Div {
-    label(s, ink.text, 39.)
-        .font_family(SERIF)
-        .line_height(px(48.))
+    strong(s, ink.text, 31.).line_height(px(40.))
 }
 pub fn dot(c: u32) -> Div {
     div().flex_none().bg(rgb(c)).size(px(6.)).rounded_full()
@@ -215,30 +204,4 @@ pub fn key(s: &str, ink: Ink) -> Div {
         .rounded(px(4.))
         .border_1()
         .border_color(rgb(ink.rule))
-}
-pub fn landscape(ink: Ink) -> Div {
-    let graphite = if ink.dark { 0xaebfb7 } else { 0x465e57 };
-    div()
-        .relative()
-        .w(px(348.))
-        .h(px(132.))
-        .flex_none()
-        .child(
-            div()
-                .absolute()
-                .left(px(132.))
-                .top(px(22.))
-                .size(px(47.))
-                .rounded_full()
-                .bg(rgb(if ink.dark { 0xd36a44 } else { 0xef7549 })),
-        )
-        .child(
-            svg()
-                .data(include_bytes!("../icons/ridge.svg"))
-                .absolute()
-                .inset_0()
-                .w_full()
-                .h_full()
-                .text_color(rgb(graphite)),
-        )
 }

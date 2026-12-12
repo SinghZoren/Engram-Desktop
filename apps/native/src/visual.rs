@@ -31,6 +31,7 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                 let mut ui = Ui::initial(runtime, window, cx);
                 ui.data = data;
                 ui.ink = Ink::new(false);
+                ui.motion = false;
                 ui
             })
         },
@@ -85,6 +86,8 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                     })
                     .unwrap();
                 render("welcome-dark", cx);
+                show(Page::Hub, Some((Sheet::Menu, "")), cx);
+                render("menu", cx);
                 show(Page::Workers, Some((Sheet::Local, "ollama")), cx);
                 render("local-worker", cx);
                 show(Page::Gateway, None, cx);
@@ -97,6 +100,7 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                 render("running-task", cx);
             } else {
                 for (page, file) in [
+                    (Page::Hub, "connected"),
                     (Page::Tasks, "overview"),
                     (Page::Inbox, "inbox"),
                     (Page::Team, "team"),

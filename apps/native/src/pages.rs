@@ -36,211 +36,8 @@ impl Ui {
             .flex_none()
             .child(icon(id, 17., self.ink.soft))
     }
-    fn sidebar(&self, narrow: bool, cx: &Context<Self>) -> Div {
-        let k = self.ink;
-        let demo = self.workspace == "demo";
-        let mut nav = col()
-            .py(px(17.))
-            .px(px(12.))
-            .gap(px(3.))
-            .w(px(if narrow { 64. } else { 224. }))
-            .flex_none()
-            .h_full()
-            .bg(rgb(k.side))
-            .border_r_1()
-            .border_color(rgb(k.rule));
-        nav = nav
-            .child(
-                self.hit("workspace", open(Sheet::Workspace, ""), cx)
-                    .h(px(46.))
-                    .px(px(8.))
-                    .gap(px(11.))
-                    .flex_none()
-                    .child(mark(k.accent))
-                    .when(!narrow, |d| {
-                        d.child(
-                            col()
-                                .flex_1()
-                                .child(strong("Engram", k.text, 18.))
-                                .child(label(
-                                    if demo { "Demo studio" } else { "Personal" },
-                                    k.muted,
-                                    12.,
-                                )),
-                        )
-                        .child(icon("chevrons-up-down", 14., k.muted))
-                    }),
-            )
-            .child(
-                self.hit("search", open(Sheet::Search, ""), cx)
-                    .mt(px(19.))
-                    .mb(px(13.))
-                    .px(px(11.))
-                    .h(px(35.))
-                    .flex_none()
-                    .gap(px(10.))
-                    .border_1()
-                    .border_color(rgb(k.rule))
-                    .bg(rgb(k.paper))
-                    .child(icon("search", 16., k.muted))
-                    .when(!narrow, |d| {
-                        d.child(label("Search", k.muted, 13.).flex_1()).child(key(
-                            if cfg!(target_os = "macos") {
-                                "⌘ K"
-                            } else {
-                                "Ctrl K"
-                            },
-                            k,
-                        ))
-                    }),
-            );
-        let mut links = col()
-            .id("navigation")
-            .overflow_y_scroll()
-            .flex_1()
-            .gap(px(2.));
-        for (i, (page, title, glyph)) in PAGES.iter().copied().enumerate().take(9) {
-            if let Some(heading) = match i {
-                0 => Some("Work"),
-                4 => Some("Workspace"),
-                7 => Some("Integrations"),
-                _ => None,
-            } {
-                links = links.child(
-                    div()
-                        .flex_none()
-                        .mt(px(if i == 0 { 6. } else { 22. }))
-                        .mb(px(6.))
-                        .px(px(11.))
-                        .when(!narrow, |d| d.child(strong(heading, k.muted, 12.)))
-                        .when(narrow, |d| d.child(rule(k))),
-                );
-            }
-            let current = self.page == page;
-            let c = if current { k.text } else { k.soft };
-            let count = match page {
-                Page::Approvals => self
-                    .rows("approvals")
-                    .iter()
-                    .filter(|r| r["status"] == "pending")
-                    .count(),
-                Page::Inbox => self
-                    .rows("messages")
-                    .iter()
-                    .filter(|r| matches!(delivery(r, &self.data), "Pending" | "Delivered"))
-                    .count(),
-                Page::Tasks => self
-                    .rows("tasks")
-                    .iter()
-                    .filter(|r| r["status"] == "running")
-                    .count(),
-                _ => 0,
-            };
-            links = links.child(
-                self.hit(title, Msg::Go(page), cx)
-                    .px(px(11.))
-                    .h(px(36.))
-                    .flex_none()
-                    .gap(px(11.))
-                    .when(current, |d| d.bg(rgb(k.active)))
-                    .child(icon(glyph, 17., if current { k.accent } else { k.soft }))
-                    .when(!narrow, |d| {
-                        d.child(
-                            label(title, c, 14.)
-                                .font_weight(if current {
-                                    FontWeight::SEMIBOLD
-                                } else {
-                                    FontWeight::NORMAL
-                                })
-                                .flex_1(),
-                        )
-                        .when(count > 0, |d| {
-                            d.child(strong(count.to_string(), k.accent, 12.))
-                        })
-                    }),
-            );
-        }
-        nav.child(links)
-            .child(
-                self.hit("settings", Msg::Go(Page::Settings), cx)
-                    .mt(px(8.))
-                    .h(px(36.))
-                    .px(px(11.))
-                    .gap(px(11.))
-                    .flex_none()
-                    .child(icon("settings", 17., k.soft))
-                    .when(!narrow, |d| d.child(label("Settings", k.soft, 14.))),
-            )
-            .child(
-                self.hit("status", Msg::Go(Page::Gateway), cx)
-                    .flex_none()
-                    .mt(px(7.))
-                    .px(px(15.))
-                    .h(px(30.))
-                    .gap(px(13.))
-                    .child(dot(k.green))
-                    .when(!narrow, |d| {
-                        d.child(label("Core running", k.muted, 12.).flex_1())
-                            .child(icon("activity", 14., k.muted))
-                    }),
-            )
-    }
     fn rows(&self, key: &str) -> &[Value] {
         list(&self.data, key)
-    }
-    fn header(&self, cx: &Context<Self>) -> Div {
-        let k = self.ink;
-        let demo = self.workspace == "demo";
-        row()
-            .flex_none()
-            .h(px(57.))
-            .px(px(23.))
-            .border_b_1()
-            .border_color(rgb(k.rule))
-            .gap(px(11.))
-            .child(self.small("panel-left", Msg::Collapse, cx))
-            .child(label(
-                if demo { "Demo studio" } else { "Personal" },
-                k.muted,
-                13.,
-            ))
-            .child(icon("chevron-right", 13., k.muted))
-            .child(strong(self.page.label(), k.soft, 13.))
-            .child(div().flex_1())
-            .when(
-                demo || self.data["agents"].as_array().is_none_or(Vec::is_empty),
-                |d| {
-                    d.child(
-                        self.hit("demo", Msg::Switch(if demo { "local" } else { "demo" }), cx)
-                            .px(px(9.))
-                            .h(px(32.))
-                            .gap(px(7.))
-                            .child(icon(if demo { "arrow-left" } else { "play" }, 14., k.muted))
-                            .child(label(
-                                if demo { "Exit demo" } else { "Try demo" },
-                                k.soft,
-                                13.,
-                            )),
-                    )
-                },
-            )
-            .child(self.small(if k.dark { "sun" } else { "moon" }, Msg::Theme, cx))
-            .child(
-                row()
-                    .id("new")
-                    .cursor_pointer()
-                    .rounded(px(6.))
-                    .hover(|d| d.opacity(0.82))
-                    .on_click(
-                        cx.listener(|ui, _, w, cx| ui.dispatch(open(Sheet::NewTask, ""), w, cx)),
-                    )
-                    .h(px(33.))
-                    .px(px(12.))
-                    .gap(px(7.))
-                    .bg(rgb(k.text))
-                    .child(icon("plus", 15., k.paper))
-                    .child(strong("New task", k.paper, 13.)),
-            )
     }
     pub(super) fn heading(
         &self,
@@ -284,10 +81,12 @@ impl Ui {
                     cx,
                 )));
         }
-        let mut view=col().child(row().w_full().h(px(171.)).flex_none().justify_between().gap(px(20.))
- .child(col().flex_1().gap(px(10.)).child(display("Personal agents",k))
- .child(label("Connect an assistant to give it an inbox, share context and pass work between teammates.",k.soft,15.).max_w(px(396.)).line_height(px(23.))))
- .when(wide,|d|d.child(landscape(k))));
+        let mut view = col().child(self.heading(
+            "Personal agents",
+            "Manage your assistants and their permissions.",
+            Some(("Local models", Msg::Go(Page::Workers))),
+            cx,
+        ));
         if !people.is_empty() {
             view = view.child(section("Your assistants", k));
             for c in people {
@@ -1066,6 +865,17 @@ impl Ui {
                 cx,
             ))
             .child(self.setting(
+                "Motion",
+                "Animate the hub and panels while this window is active.",
+                if self.motion {
+                    "Reduce motion"
+                } else {
+                    "Enable motion"
+                },
+                Msg::Motion,
+                cx,
+            ))
+            .child(self.setting(
                 "Workspace",
                 "Demo records are kept separate from your personal work.",
                 if self.workspace == "demo" {
@@ -1080,6 +890,25 @@ impl Ui {
                 }),
                 cx,
             ));
+        if let Some(info) = &self.cli {
+            view = view.child(self.setting(
+                "Command line",
+                &info.description,
+                if info.ready {
+                    "Copy engram status"
+                } else if self.busy {
+                    "Checking…"
+                } else {
+                    "Install CLI"
+                },
+                if info.ready {
+                    Msg::Copy("engram status".into())
+                } else {
+                    Msg::InstallCli
+                },
+                cx,
+            ))
+        }
         if self.workspace == "local" {
             if let Some(enabled) = self.startup {
                 view = view.child(self.setting(
@@ -1144,11 +973,8 @@ impl Render for Ui {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let k = self.ink;
         let width = f32::from(window.viewport_size().width);
-        let narrow = self.mini || width < 980.;
-        let docked = self.sheet == Some(Sheet::Task)
-            && self.page == Page::Tasks
-            && width >= if narrow { 1080. } else { 1220. };
-        let wide = !docked && (width >= 1110. || narrow && width > 920.);
+        let docked = self.sheet == Some(Sheet::Task) && self.page == Page::Tasks && width >= 1060.;
+        let wide = !docked && width >= 930.;
         if window.focused(cx).is_none() {
             self.focus.focus(window, cx)
         }
@@ -1161,7 +987,7 @@ impl Render for Ui {
             .text_color(rgb(k.text))
             .bg(rgb(k.paper))
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::keyboard));
+            .capture_key_down(cx.listener(Self::keyboard));
         if self.data.is_null() {
             let offline = !self.offline.is_empty();
             return outer.child(
@@ -1185,7 +1011,16 @@ impl Render for Ui {
                     }),
             );
         }
+        let mut center = col().flex_1().h_full().child(self.topbar(width, cx));
+        if !self.error.is_empty() && self.sheet.is_none() {
+            center = center.child(
+                label(self.error.clone(), k.red, 14.)
+                    .px(px(36.))
+                    .pt(px(12.)),
+            );
+        }
         let view = match self.page {
+            Page::Hub => self.hub(window, cx),
             Page::Agents => self.agents(wide, cx),
             Page::Tasks => self.tasks(wide, cx),
             Page::Inbox => self.inbox(false, cx),
@@ -1197,31 +1032,43 @@ impl Render for Ui {
             Page::Settings => self.settings(cx),
             Page::Gateway => self.gateway_view(cx),
         };
-        let mut center = col().h_full().flex_1().child(self.header(cx));
-        if !self.error.is_empty() && self.sheet.is_none() {
-            center = center.child(
-                label(self.error.clone(), k.red, 14.)
-                    .px(px(36.))
-                    .pt(px(12.)),
-            )
-        }
-        outer = outer.child(self.sidebar(narrow, cx)).child(
-            center.child(
-                col()
-                    .id(SharedString::from(format!(
-                        "body-{:?}-{}",
-                        self.page, self.workspace
-                    )))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .items_center()
-                    .px(px(if wide { 56. } else { 32. }))
-                    .child(view.w_full().flex_none().max_w(px(1020.)).pb(px(45.))),
-            ),
-        );
+        let home = self.page == Page::Hub;
+        let content = col()
+            .id(SharedString::from(format!(
+                "body-{:?}-{}",
+                self.page, self.workspace
+            )))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .items_center()
+            .when(!home, |d| d.px(px(if wide { 44. } else { 27. })))
+            .child(
+                view.w_full()
+                    .flex_none()
+                    .when(!home, |d| d.max_w(px(970.)).pb(px(50.))),
+            );
+        center = if self.motion && !home {
+            center.child(content.with_animation(
+                SharedString::from(format!("enter-{:?}", self.page)),
+                Animation::new(Duration::from_millis(175)).with_easing(ease_out_quint()),
+                |d, t| d.opacity(0.4 + 0.6 * t).relative().top(px(7. * (1. - t))),
+            ))
+        } else {
+            center.child(content)
+        };
+        outer = outer.child(center);
         if let Some(sheet) = self.sheet {
-            outer = outer.child(self.overlay(sheet, docked, cx))
+            let panel = self.overlay(sheet, docked, cx);
+            if docked || !self.motion || sheet == Sheet::Menu {
+                outer = outer.child(panel)
+            } else {
+                outer = outer.child(panel.with_animation(
+                    ("panel", self.form_epoch as usize),
+                    Animation::new(Duration::from_millis(185)).with_easing(ease_out_quint()),
+                    |d, t| d.opacity(t).right(px(-28. * (1. - t))),
+                ))
+            }
         }
         if !self.notice.is_empty() {
             outer = outer.child(

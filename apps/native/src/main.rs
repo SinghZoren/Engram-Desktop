@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod catalog;
+mod cli;
 mod client;
 mod forms;
+mod hub;
 mod input;
 mod pages;
 mod style;
@@ -69,6 +71,7 @@ fn main() {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Sheet {
+    Menu,
     Workspace,
     Search,
     NewTask,
@@ -96,7 +99,9 @@ enum Msg {
     Close,
     Switch(&'static str),
     Theme,
-    Collapse,
+    Motion,
+    Compose,
+    InstallCli,
     Run(Command),
     Save,
     Filter(&'static str),
@@ -163,7 +168,9 @@ struct Ui {
     agent_filter: String,
     focus: FocusHandle,
     ink: Ink,
-    mini: bool,
+    motion: bool,
+    cli: Option<cli::Status>,
+    prompt: Entity<TextInput>,
     data: Value,
     sheet: Option<Sheet>,
     form: Form,
@@ -187,12 +194,15 @@ impl Ui {
             watcher: None,
             epoch: 0,
             workspace: "local",
-            page: Page::Agents,
+            page: Page::Hub,
             filter: "All",
             agent_filter: String::new(),
             focus,
-            ink: Ink::new(theme_file().is_some_and(|p| p.exists())),
-            mini: false,
+            ink: Ink::new(!theme_file().is_some_and(|p| p.exists())),
+            motion: true,
+            cli: None,
+            prompt: cx
+                .new(|cx| TextInput::new("", "Describe a task for your team…", false, false, cx)),
             data: Value::Null,
             sheet: None,
             form: Form::default(),
@@ -235,11 +245,9 @@ impl Ui {
         self.offline.clear();
         self.notice.clear();
         self.error.clear();
-        self.page = if ws == "demo" {
-            Page::Tasks
-        } else {
-            Page::Agents
-        };
+        self.page = Page::Hub;
+        self.prompt =
+            cx.new(|cx| TextInput::new("", "Describe a task for your team…", false, false, cx));
         self.filter = "All";
         self.agent_filter.clear();
         self.gateway = Value::Null;
@@ -252,9 +260,6 @@ impl Ui {
             while let Ok(data) = recv.recv().await {
                 let _ = this.update(cx, |app, cx| {
                     if app.epoch == epoch {
-                        if app.data.is_null() && ws == "local" && !list(&data, "tasks").is_empty() {
-                            app.page = Page::Tasks;
-                        }
                         app.data = data;
                         app.memory_results = None;
                         cx.notify();
@@ -334,6 +339,19 @@ impl Ui {
                 };
                 match reply {
                     Reply::Save => {
+                        if app.sheet == Some(Sheet::NewTask) {
+                            app.page = Page::Tasks;
+                            app.filter = "All";
+                            app.prompt = cx.new(|cx| {
+                                TextInput::new(
+                                    "",
+                                    "Describe a task for your team…",
+                                    false,
+                                    false,
+                                    cx,
+                                )
+                            });
+                        }
                         app.dismiss();
                         if app.page == Page::Gateway {
                             app.gateway_form(cx)
@@ -388,6 +406,12 @@ impl Ui {
         self.filter = "All";
         self.agent_filter.clear();
         self.memory_results = None;
+        if page == Page::Settings {
+            self.cli = Some(cli::check().unwrap_or_else(|e| cli::Status {
+                ready: false,
+                description: e.to_string(),
+            }));
+        }
         if self.workspace == "local" {
             if page == Page::Gateway {
                 self.gateway_form(cx);
@@ -398,7 +422,7 @@ impl Ui {
         }
     }
     fn dispatch(&mut self, msg: Msg, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy && !matches!(msg, Msg::Copy(_) | Msg::Collapse | Msg::Theme) {
+        if self.busy && !matches!(msg, Msg::Copy(_) | Msg::Theme) {
             return;
         }
         match msg {
@@ -422,14 +446,48 @@ impl Ui {
             Msg::Theme => {
                 self.ink = Ink::new(!self.ink.dark);
                 if let Some(path) = theme_file() {
-                    if self.ink.dark {
-                        let _ = std::fs::write(path, b"dark");
+                    if !self.ink.dark {
+                        let _ = std::fs::write(path, b"light");
                     } else {
                         let _ = std::fs::remove_file(path);
                     }
                 }
             }
-            Msg::Collapse => self.mini = !self.mini,
+            Msg::InstallCli => {
+                self.busy = true;
+                self.error.clear();
+                let job = self.runtime.spawn_blocking(cli::install);
+                cx.spawn(async move |this, cx| {
+                    let result = job
+                        .await
+                        .map_err(|e| e.to_string())
+                        .and_then(|v| v.map_err(|e| e.to_string()));
+                    let _ = this.update(cx, |ui, cx| {
+                        ui.busy = false;
+                        match result {
+                            Ok(info) => {
+                                ui.cli = Some(info);
+                                ui.toast("CLI installed. Open a new terminal.", cx)
+                            }
+                            Err(e) => ui.error = e,
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            Msg::Motion => self.motion = !self.motion,
+            Msg::Compose => {
+                let draft = self.prompt.read(cx).content.trim().to_owned();
+                self.open_form(Sheet::NewTask, String::new(), w, cx);
+                if !draft.is_empty() {
+                    self.field("title", &draft, "What needs doing?", cx);
+                    self.form.fields["description"]
+                        .read(cx)
+                        .focus_handle(cx)
+                        .focus(w, cx);
+                }
+            }
             Msg::Run(cmd) => {
                 let r = match cmd {
                     Command::Startup { .. } => Reply::Startup,
@@ -507,6 +565,15 @@ impl Ui {
             }
             return;
         }
+        if key == "enter"
+            && self.sheet.is_none()
+            && self.page == Page::Hub
+            && self.prompt.read(cx).focus_handle(cx).is_focused(w)
+        {
+            cx.stop_propagation();
+            self.dispatch(Msg::Compose, w, cx);
+            return;
+        }
         if !m.control && !m.platform {
             return;
         }
@@ -519,7 +586,7 @@ impl Ui {
         let msg = match key {
             "k" => open(Sheet::Search, ""),
             "n" => open(Sheet::NewTask, ""),
-            "b" => Msg::Collapse,
+            "b" => Msg::Go(Page::Hub),
             "," => Msg::Go(Page::Settings),
             _ => {
                 if let Some(i) = key.parse::<usize>().ok().filter(|i| (1..=9).contains(i)) {
@@ -533,5 +600,5 @@ impl Ui {
     }
 }
 fn theme_file() -> Option<std::path::PathBuf> {
-    Some(engram_protocol::data_dir().ok()?.join("desktop-dark"))
+    Some(engram_protocol::data_dir().ok()?.join("desktop-light"))
 }

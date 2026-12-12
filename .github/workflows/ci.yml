@@ -1,7 +1,19 @@
 name: Build and test
-on: [push, pull_request]
+on:
+  push:
+    paths-ignore: ["**/*.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Prepare an unpublished release with all downloads
+        type: boolean
+        default: false
 permissions:
   contents: read
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   native:
     strategy:
@@ -9,7 +21,9 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    timeout-minutes: 55
+    env:
+      ENGRAM_BIN_DIR: ${{ inputs.draft && 'target/release' || 'target/debug' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -24,12 +38,51 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential clang cmake pkg-config libdbus-1-dev libssl-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev libxcb-xkb-dev libx11-xcb-dev libvulkan-dev libasound2-dev libxrandr-dev libxi-dev libx11-dev libzstd-dev
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
-      - run: cargo build --locked
+      - if: ${{ !inputs.draft }}
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: ${{ !inputs.draft }}
+        run: cargo test --locked
+      - run: cargo build --locked ${{ inputs.draft && '--release' || '' }}
       - run: node tests/headless.mjs
       - run: node tests/gateway.mjs
       - if: runner.os == 'macOS'
         run: |
           rustup target add x86_64-apple-darwin
-          cargo build --locked --target x86_64-apple-darwin
+          cargo build --locked --target x86_64-apple-darwin ${{ inputs.draft && '--release' || '' }}
+      - if: inputs.draft
+        run: node scripts/package.mjs
+      - if: inputs.draft && runner.os == 'macOS'
+        run: node scripts/package.mjs --intel
+      - if: inputs.draft
+        uses: actions/upload-artifact@v7
+        with:
+          name: Engram-${{ runner.os }}
+          path: dist/Engram-*
+          if-no-files-found: error
+
+  draft:
+    needs: native
+    if: github.event_name == 'workflow_dispatch' && inputs.draft && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Engram-*
+          merge-multiple: true
+          path: downloads
+      - name: Verify the archives and save a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=$(python3 -c 'import tomllib; print("v" + tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          cd downloads
+          archives=(Engram-Windows-x64.zip Engram-Linux-x64.tar.gz Engram-macOS-arm64.tar.gz Engram-macOS-x64.tar.gz)
+          for f in "${archives[@]}"; do test -s "$f"; done
+          sha256sum "${archives[@]}" > SHA256SUMS
+          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "Engram $tag" --notes-file ../docs/release-notes.md "${archives[@]}" SHA256SUMS

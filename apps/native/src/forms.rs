@@ -1172,7 +1172,8 @@ impl Ui {
         let id = &f.id;
         let mut v = col().gap(px(17.));
         match sheet{
- Workspace=>v.child(self.setting("Personal","Your local agents and tasks.","Open",Msg::Switch("local"),cx)).child(self.setting("Demo","A separate workspace with simulated workers.","Try demo",Msg::Switch("demo"),cx)),
+ Menu=>unreachable!(),
+            Workspace=>v.child(self.setting("Personal","Your local agents and tasks.","Open",Msg::Switch("local"),cx)).child(self.setting("Demo","A separate workspace with simulated workers.","Try demo",Msg::Switch("demo"),cx)),
  Search=>self.find_view(cx),
  NewTask|Post|Automation=>self.assignment(sheet,cx),
  Pair=>self.pairing(cx),
@@ -1239,6 +1240,7 @@ impl Ui {
         use Sheet::*;
         let k = self.ink;
         let title = match sheet {
+            Menu => return self.more_menu(cx),
             Workspace => "Workspace",
             Search => "Search",
             NewTask => "New task",
@@ -1277,7 +1279,7 @@ impl Ui {
                     .justify_between()
                     .border_b_1()
                     .border_color(rgb(k.rule))
-                    .child(label(title, k.text, 24.).font_family(SERIF))
+                    .child(strong(title, k.text, 20.))
                     .child(self.small("x", Msg::Close, cx)),
             )
             .child(
