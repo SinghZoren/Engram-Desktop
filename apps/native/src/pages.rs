@@ -1,32 +1,37 @@
 use super::*;
 impl Ui {
     pub fn hit(&self, id: impl Into<SharedString>, msg: Msg, cx: &Context<Self>) -> Stateful<Div> {
-        let k = self.ink;
-        row()
-            .id(id.into())
-            .cursor_pointer()
-            .rounded(px(6.))
-            .hover(move |d| d.bg(rgb(k.hover)))
-            .on_click(cx.listener(move |ui, _, w, cx| ui.dispatch(msg.clone(), w, cx)))
+        let id = id.into();
+        let t = self.hover.value(&id);
+        self.interactive(row(), id, msg, cx)
+            .rounded(px(11.))
+            .bg(rgb(self.ink.active).opacity(t * 0.83))
     }
     pub fn btn(&self, text: &str, msg: Msg, primary: bool, cx: &Context<Self>) -> Stateful<Div> {
         let k = self.ink;
-        row()
-            .id(SharedString::from(format!("button-{text}")))
-            .cursor_pointer()
-            .rounded(px(6.))
-            .hover(move |d| d.opacity(0.82))
-            .on_click(cx.listener(move |ui, _, w, cx| ui.dispatch(msg.clone(), w, cx)))
+        let id = format!("button-{text}");
+        let t = self.hover.value(&id);
+        let fill = if primary {
+            rgb(k.accent).blend(rgb(if k.dark { 0xffffff } else { 0 }).opacity(0.17 * t))
+        } else {
+            rgb(k.side).blend(rgb(k.active).opacity(t))
+        };
+        self.interactive(row(), id, msg, cx)
             .flex_none()
-            .h(px(34.))
-            .px(px(14.))
+            .h(px(38.))
+            .px(px(17.))
+            .rounded_full()
             .border_1()
-            .when(primary, |b| b.bg(rgb(k.text)).border_color(rgb(k.text)))
-            .when(!primary, |b| b.bg(rgb(k.paper)).border_color(rgb(k.rule)))
+            .border_color(if primary {
+                fill
+            } else {
+                rgb(k.rule).blend(rgb(k.muted).opacity(0.6 * t))
+            })
+            .bg(fill)
             .child(strong(
                 text.to_owned(),
                 if primary { k.paper } else { k.text },
-                13.,
+                14.,
             ))
     }
     pub fn small(&self, id: &'static str, msg: Msg, cx: &Context<Self>) -> Stateful<Div> {
@@ -82,8 +87,8 @@ impl Ui {
                 )));
         }
         let mut view = col().child(self.heading(
-            "Personal agents",
-            "Manage your assistants and their permissions.",
+            "Agents",
+            "Connect an assistant and choose what it can share.",
             Some(("Local models", Msg::Go(Page::Workers))),
             cx,
         ));
@@ -119,7 +124,7 @@ impl Ui {
             k,
         ));
         for p in &PLATFORMS {
-            let action = if p.id == "muse" { "Set up" } else { "Connect" };
+            let action = "Connect";
             view = view
                 .child(
                     self.hit(p.id, open(Sheet::Pair, p.id), cx)
@@ -161,24 +166,24 @@ impl Ui {
     }
     fn tabs(&self, options: &[&'static str], cx: &Context<Self>) -> Div {
         let k = self.ink;
-        let mut tabs = row()
-            .flex_wrap()
-            .gap(px(19.))
-            .border_b_1()
-            .border_color(rgb(k.rule));
+        let mut tabs = row().flex_wrap().gap(px(4.)).py(px(6.));
         for &tab in options {
             let selected = self.filter == tab;
+            let t = self.hover.value(tab);
             tabs = tabs.child(
                 self.hit(tab, Msg::Filter(tab), cx)
-                    .h(px(37.))
-                    .border_b_2()
-                    .rounded_none()
-                    .border_color(if selected {
-                        rgb(k.accent)
-                    } else {
-                        rgb(k.paper)
+                    .h(px(36.))
+                    .px(px(14.))
+                    .rounded_full()
+                    .when(selected, |d| {
+                        d.bg(rgb(k.accent).opacity(if k.dark { 0.14 } else { 0.10 }))
                     })
-                    .child(strong(tab, if selected { k.text } else { k.muted }, 13.)),
+                    .child(
+                        strong(tab, if selected { k.accent } else { k.soft }, 14.)
+                            .when(!selected, |d| {
+                                d.text_color(rgb(k.soft).blend(rgb(k.text).opacity(t)))
+                            }),
+                    ),
             );
         }
         tabs
@@ -322,18 +327,14 @@ impl Ui {
         view
     }
 
-    fn inbox(&self, team: bool, cx: &Context<Self>) -> Div {
+    fn inbox(&self, cx: &Context<Self>) -> Div {
         let k = self.ink;
         let filter = &self.agent_filter;
         let mut view = col()
             .child(self.heading(
-                if team { "Team activity" } else { "Agent inbox" },
-                if team {
-                    "Conversations, handoffs and task events."
-                } else {
-                    "Assignments, deliveries and replies across your team."
-                },
-                Some(("Send note", open(Sheet::Post, ""))),
+                "Messages",
+                "Notes between you and your assistants.",
+                None,
                 cx,
             ))
             .child(
@@ -341,158 +342,180 @@ impl Ui {
                     .justify_between()
                     .flex_wrap()
                     .child(self.tabs(
-                        if team {
-                            &["All", "Conversations", "Handoffs", "Events", "Approvals"]
-                        } else {
-                            &[
-                                "All",
-                                "Pending",
-                                "Sent",
-                                "Results",
-                                "Acknowledged",
-                                "Failed",
-                            ]
-                        },
+                        &[
+                            "Notes",
+                            "All",
+                            "Handoffs",
+                            "Results",
+                            "Assignments",
+                            "Pending",
+                        ],
                         cx,
                     ))
                     .child(
                         self.hit("filter-agent", open(Sheet::Filter, "agent"), cx)
-                            .gap(px(6.))
-                            .px(px(8.))
-                            .py(px(6.))
-                            .child(label(
-                                if filter.is_empty() {
-                                    "All agents".into()
-                                } else {
-                                    name(&self.data, filter)
-                                },
-                                k.soft,
-                                13.,
-                            ))
+                            .gap(px(8.))
+                            .px(px(12.))
+                            .py(px(8.))
+                            .child(icon("users", 16., k.soft))
+                            .child(
+                                label(
+                                    if filter.is_empty() {
+                                        "All agents".to_string()
+                                    } else {
+                                        name(&self.data, filter)
+                                    },
+                                    k.soft,
+                                    14.,
+                                )
+                                .max_w(px(143.))
+                                .truncate(),
+                            )
                             .child(icon("chevron-down", 14., k.muted)),
                     ),
-            );
-        if self.filter == "Approvals" {
-            return view.child(self.approvals(true, cx));
-        }
+            )
+            .child(div().h(px(14.)));
         let mut shown = 0;
-        if self.filter == "Events" {
-            for e in self.rows("events") {
-                if !filter.is_empty() && e["agent"] != filter.as_str() {
-                    continue;
-                }
-                shown += 1;
-                view = view
-                    .child(
-                        self.hit(
-                            format!("event-{}", e["id"]),
-                            open(Sheet::Task, string(e, "task")),
-                            cx,
-                        )
-                        .py(px(15.))
-                        .gap(px(12.))
-                        .child(initials(&name(&self.data, string(e, "agent")), k))
-                        .child(
-                            col()
-                                .flex_1()
-                                .child(strong(string(e, "title").to_owned(), k.text, 14.))
-                                .child(label(
-                                    format!(
-                                        "{}   ·   {}",
-                                        name(&self.data, string(e, "agent")),
-                                        string(&report(&e["payload"]), "detail")
-                                    ),
-                                    k.muted,
-                                    13.,
-                                )),
-                        )
-                        .child(label(when(&e["time"]), k.muted, 12.)),
-                    )
-                    .child(rule(k))
+        for m in self.rows("messages") {
+            if !filter.is_empty()
+                && m["sender"] != filter.as_str()
+                && m["recipient"] != filter.as_str()
+            {
+                continue;
             }
-        } else {
-            for m in self.rows("messages") {
-                if !filter.is_empty()
-                    && m["sender"] != filter.as_str()
-                    && m["recipient"] != filter.as_str()
-                {
-                    continue;
-                }
-                let kind = string(m, "kind");
-                let status_text = delivery(m, &self.data);
-                if !match self.filter {
-                    "All" => true,
-                    "Pending" => matches!(status_text, "Pending" | "Manual" | "Delivered" | "Held"),
-                    "Conversations" | "Sent" => kind == "note",
-                    "Results" => kind == "result",
-                    "Handoffs" => kind == "handoff",
-                    other => status_text == other,
-                } {
-                    continue;
-                }
-                shown += 1;
-                let who = name(&self.data, string(m, "sender"));
-                let to = name(&self.data, string(m, "recipient"));
-                let message = if kind == "handoff" {
-                    string(&report(&m["content"]), "summary").to_owned()
-                } else {
-                    string(m, "content").to_owned()
-                };
-                let task = string(m, "task");
-                let mut body = col()
+            let kind = string(m, "kind");
+            let status_text = delivery(m, &self.data);
+            if !match self.filter {
+                "All" => true,
+                "Notes" => kind == "note",
+                "Handoffs" => kind == "handoff",
+                "Results" => kind == "result",
+                "Assignments" => kind == "assignment",
+                "Pending" => matches!(status_text, "Pending" | "Manual" | "Delivered" | "Held"),
+                _ => false,
+            } {
+                continue;
+            }
+            shown += 1;
+            let sender = string(m, "sender");
+            let to = string(m, "recipient");
+            let who = name(&self.data, sender);
+            let recipient = name(&self.data, to);
+            let task = string(m, "task");
+            let content = if kind == "handoff" {
+                string(&report(&m["content"]), "summary").to_owned()
+            } else {
+                string(m, "content").to_owned()
+            };
+            let verb = match kind {
+                "handoff" => "sent a handoff to",
+                "assignment" => "assigned work to",
+                "result" => "replied to",
+                _ => "to",
+            };
+            let mut actions = row().gap(px(8.));
+            if kind != "assignment" {
+                actions = actions.child(
+                    self.hit(
+                        format!("keep-{}", m["id"]),
+                        Msg::Prefill(Sheet::Note, content.clone()),
+                        cx,
+                    )
                     .gap(px(7.))
-                    .flex_1()
-                    .child(
-                        row()
-                            .gap(px(10.))
-                            .child(strong(
-                                if kind == "assignment" {
-                                    format!("Assigned to {to}")
-                                } else {
-                                    format!("{who}  →  {to}")
-                                },
-                                k.text,
-                                14.,
-                            ))
-                            .child(label(kind.to_owned(), k.muted, 12.))
-                            .child(div().flex_1())
-                            .child(label(status_text, k.status(status_text), 12.)),
-                    )
-                    .child(label(message, k.soft, 14.).line_height(px(21.)));
-                if !task.is_empty() {
-                    body = body.child(
-                        self.hit(format!("related-{}", m["id"]), open(Sheet::Task, task), cx)
-                            .gap(px(7.))
-                            .child(label("Open task", k.accent, 13.))
-                            .child(icon("arrow-right", 14., k.accent)),
-                    )
-                }
-                view = view
-                    .child(
-                        row()
-                            .items_start()
-                            .py(px(18.))
-                            .gap(px(15.))
-                            .child(initials(if kind == "assignment" { &to } else { &who }, k))
-                            .child(body)
-                            .child(label(when(&m["time"]), k.muted, 12.)),
-                    )
-                    .child(rule(k))
+                    .px(px(9.))
+                    .py(px(6.))
+                    .child(icon("book-open", 15., k.accent))
+                    .child(strong("Save to vault", k.soft, 13.)),
+                );
             }
+            if !task.is_empty() {
+                actions = actions.child(
+                    self.hit(format!("related-{}", m["id"]), open(Sheet::Task, task), cx)
+                        .gap(px(7.))
+                        .px(px(9.))
+                        .py(px(6.))
+                        .child(icon("list-checks", 15., k.muted))
+                        .child(label("View task", k.soft, 13.)),
+                );
+            }
+            let signal = match status_text {
+                "Acknowledged" => "Read",
+                "Internal" => "Saved",
+                other => other,
+            };
+            let platform = string(find(&self.data, "connections", sender), "platform");
+            let avatar = if !platform.is_empty() && platform != "custom" {
+                logo(platform, k, 34.)
+            } else {
+                initials(&who, k)
+            };
+            view = view.child(
+                row()
+                    .items_start()
+                    .gap(px(18.))
+                    .py(px(12.))
+                    .child(
+                        row()
+                            .justify_center()
+                            .flex_none()
+                            .size(px(47.))
+                            .rounded_full()
+                            .bg(rgb(k.active))
+                            .child(avatar),
+                    )
+                    .child(
+                        col()
+                            .flex_1()
+                            .gap(px(12.))
+                            .child(
+                                row()
+                                    .gap(px(9.))
+                                    .child(strong(who, k.text, 16.).max_w(px(196.)).truncate())
+                                    .child(label(verb, k.muted, 14.))
+                                    .child(
+                                        strong(recipient, k.soft, 15.).max_w(px(196.)).truncate(),
+                                    )
+                                    .child(div().flex_1())
+                                    .child(label(when(&m["time"]), k.muted, 13.)),
+                            )
+                            .child(
+                                col()
+                                    .rounded(px(18.))
+                                    .rounded_tl(px(4.))
+                                    .bg(rgb(k.side))
+                                    .px(px(21.))
+                                    .py(px(16.))
+                                    .gap(px(12.))
+                                    .child(label(content, k.text, 17.).line_height(px(26.)))
+                                    .child(
+                                        actions
+                                            .child(div().flex_1())
+                                            .child(label(signal, k.muted, 13.)),
+                                    ),
+                            ),
+                    ),
+            );
         }
         if shown == 0 {
-            view = view.child(blank(
-                "No activity here",
-                "New assignments, results and notes will appear here.",
-                k,
-            ));
+            view = view
+                .child(blank(
+                    "No messages here",
+                    "Connect an assistant with messaging access or write the first note.",
+                    k,
+                ))
+                .child(row().justify_center().child(self.btn(
+                    "Write a note",
+                    open(Sheet::Post, ""),
+                    true,
+                    cx,
+                )));
         }
         view
     }
-    fn approvals(&self, team: bool, cx: &Context<Self>) -> Div {
+    fn approvals(&self, vault_only: bool, cx: &Context<Self>) -> Div {
         let k = self.ink;
         let mut view = col();
-        if !team {
+        if !vault_only {
             view = view
                 .child(self.heading(
                     "Approvals",
@@ -505,13 +528,8 @@ impl Ui {
         let mut shown = 0;
         for a in self.rows("approvals") {
             let s = state(string(a, "status"));
-            if team {
-                if s != "Pending"
-                    || (!self.agent_filter.is_empty()
-                        && a["requester"] != self.agent_filter
-                        && find(&self.data, "tasks", string(a, "resource"))["agent"]
-                            != self.agent_filter)
-                {
+            if vault_only {
+                if s != "Pending" || !matches!(string(a, "action"), "verify" | "delete") {
                     continue;
                 }
             } else if self.filter != "All" && self.filter != s {
@@ -562,78 +580,111 @@ impl Ui {
     }
     fn memory(&self, cx: &Context<Self>) -> Div {
         let k = self.ink;
-        let mut view = col()
-            .child(self.heading(
-                "Memory",
-                "Reviewed knowledge for this workspace. Private entries stay with you.",
-                Some(("Add memory", open(Sheet::Note, ""))),
-                cx,
-            ))
-            .child(
-                row()
-                    .gap(px(10.))
-                    .pb(px(15.))
-                    .child(self.btn("Search memory", Msg::MemorySearch, false, cx))
-                    .when(self.memory_results.is_some(), |d| {
-                        d.child(self.btn("Clear", Msg::ClearSearch, false, cx))
-                    }),
-            )
-            .child(rule(k));
+        let mut view=col()
+            .child(self.heading("Vault","Only assistants with search access can read shared entries. Private notes stay with you.",Some(("Search vault",Msg::MemorySearch)),cx))
+            .child(row().justify_between().child(self.tabs(&["All","Shared","Private","For review"],cx))
+                .when(self.memory_results.is_some(),|d|d.child(self.btn("Clear search",Msg::ClearSearch,false,cx))))
+            .child(div().h(px(15.)));
+        if self.filter == "For review" {
+            return view.child(self.approvals(true, cx));
+        }
+        let mut count = 0;
         let records = self
             .memory_results
             .as_deref()
             .unwrap_or_else(|| self.rows("memory"));
         for v in records {
-            view = view
+            let private = v["private"] == 1;
+            if (self.filter == "Private" && !private) || (self.filter == "Shared" && private) {
+                continue;
+            }
+            count += 1;
+            let body = string(v, "content");
+            let id = string(v, "id");
+            let tint = if private { k.muted } else { k.accent };
+            let source = name(&self.data, string(v, "source"));
+            let mut byline = row()
+                .gap(px(9.))
+                .child(icon(if private { "lock" } else { "book-open" }, 17., tint))
+                .child(strong(
+                    if private { "Private" } else { "Shared" },
+                    tint,
+                    14.,
+                ))
                 .child(
+                    label(
+                        format!("·   {}   ·   {}", source, when(&v["updated"])),
+                        k.muted,
+                        14.,
+                    )
+                    .flex_1()
+                    .truncate(),
+                );
+            if !private {
+                byline = byline.child(
                     self.hit(
-                        format!("memory-{}", v["id"]),
-                        open(Sheet::Edit, string(v, "id")),
+                        format!("send-{id}"),
+                        Msg::Prefill(Sheet::Post, body.to_owned()),
                         cx,
                     )
-                    .gap(px(16.))
-                    .py(px(18.))
-                    .items_start()
-                    .child(icon(
-                        if v["private"] == 1 {
-                            "lock"
-                        } else {
-                            "book-open"
-                        },
-                        17.,
-                        k.muted,
-                    ))
+                    .gap(px(7.))
+                    .py(px(6.))
+                    .px(px(10.))
+                    .child(icon("messages-square", 15., k.soft))
+                    .child(label("Send to agent", k.soft, 14.)),
+                );
+            }
+            view = view.child(
+                col()
+                    .bg(rgb(k.side))
+                    .rounded(px(19.))
+                    .px(px(24.))
+                    .py(px(16.))
+                    .mb(px(15.))
+                    .gap(px(9.))
                     .child(
-                        col()
-                            .gap(px(7.))
-                            .flex_1()
-                            .child(label(string(v, "content").to_owned(), k.text, 15.))
-                            .child(label(
-                                format!(
-                                    "{}   ·   {}   ·   {}   ·   {}",
-                                    if v["private"] == 1 {
-                                        "Private"
-                                    } else {
-                                        "Shared"
-                                    },
-                                    string(v, "kind"),
-                                    name(&self.data, string(v, "source")),
-                                    when(&v["updated"])
-                                ),
-                                k.muted,
-                                12.,
-                            )),
+                        byline.child(
+                            self.hit(format!("edit-{id}"), open(Sheet::Edit, id), cx)
+                                .p(px(7.))
+                                .child(icon("square-pen", 16., k.soft)),
+                        ),
                     )
-                    .child(icon("square-pen", 16., k.muted)),
-                )
-                .child(rule(k))
+                    .child(label(body.to_owned(), k.text, 18.).line_height(px(28.)))
+                    .child(label(
+                        match string(v, "kind") {
+                            "fact" => "Fact",
+                            "preference" => "Preference",
+                            "observation" => "Observation",
+                            "hypothesis" => "Hypothesis",
+                            _ => "Note",
+                        },
+                        k.muted,
+                        14.,
+                    )),
+            );
         }
-        if records.is_empty() {
-            view = view.child(blank(
-                "No entries",
-                "Save a preference or approve a proposal from an assistant.",
-                k,
-            ))
+        if count == 0 {
+            let searched = self.memory_results.is_some();
+            view = view
+                .child(blank(
+                    if searched {
+                        "No matches"
+                    } else {
+                        "What should your assistants remember?"
+                    },
+                    if searched {
+                        "Try another phrase or clear this search."
+                    } else {
+                        "Start with a project decision, a useful link or a preference."
+                    },
+                    k,
+                ))
+                .child(row().justify_center().child(self.btn(
+                    "Write an entry",
+                    open(Sheet::Note, ""),
+                    true,
+                    cx,
+                )));
         }
         view
     }
@@ -840,7 +891,7 @@ impl Ui {
                     .gap(px(3.))
                     .flex_1()
                     .child(strong(title.to_owned(), k.text, 15.))
-                    .child(label(sub.to_owned(), k.muted, 13.)),
+                    .child(label(sub.to_owned(), k.soft, 14.)),
             )
             .child(self.btn(button, msg, false, cx))
     }
@@ -849,10 +900,19 @@ impl Ui {
         let mut view = col()
             .child(self.heading(
                 "Settings",
-                "Desktop preferences and local service controls.",
+                "Manage storage, appearance and this computer’s connection to Engram.",
                 None,
                 cx,
             ))
+            .when(self.workspace == "local", |v| {
+                v.child(self.setting(
+                    "Vault location",
+                    &self.vault,
+                    "Change folder",
+                    Msg::PickVault,
+                    cx,
+                ))
+            })
             .child(self.setting(
                 "Appearance",
                 "Applies to this desktop on this device.",
@@ -973,8 +1033,9 @@ impl Render for Ui {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let k = self.ink;
         let width = f32::from(window.viewport_size().width);
-        let docked = self.sheet == Some(Sheet::Task) && self.page == Page::Tasks && width >= 1060.;
-        let wide = !docked && width >= 930.;
+        self.hover.tick(window);
+        let animate = self.motion && !cx.reduce_motion() && window.is_window_active();
+        let wide = width >= 930.;
         if window.focused(cx).is_none() {
             self.focus.focus(window, cx)
         }
@@ -1023,8 +1084,7 @@ impl Render for Ui {
             Page::Hub => self.hub(window, cx),
             Page::Agents => self.agents(wide, cx),
             Page::Tasks => self.tasks(wide, cx),
-            Page::Inbox => self.inbox(false, cx),
-            Page::Team => self.inbox(true, cx),
+            Page::Inbox => self.inbox(cx),
             Page::Approvals => self.approvals(false, cx),
             Page::Memory => self.memory(cx),
             Page::Rules => self.rules(cx),
@@ -1043,30 +1103,35 @@ impl Render for Ui {
             .overflow_y_scroll()
             .items_center()
             .when(!home, |d| d.px(px(if wide { 44. } else { 27. })))
-            .child(
-                view.w_full()
-                    .flex_none()
-                    .when(!home, |d| d.max_w(px(970.)).pb(px(50.))),
-            );
-        center = if self.motion && !home {
+            .child(view.w_full().flex_none().when(!home, |d| {
+                d.max_w(px(
+                    if matches!(self.page, Page::Memory | Page::Inbox | Page::Settings) {
+                        840.
+                    } else {
+                        970.
+                    },
+                ))
+                .pb(px(50.))
+            }));
+        center = if animate && !home {
             center.child(content.with_animation(
                 SharedString::from(format!("enter-{:?}", self.page)),
-                Animation::new(Duration::from_millis(175)).with_easing(ease_out_quint()),
-                |d, t| d.opacity(0.4 + 0.6 * t).relative().top(px(7. * (1. - t))),
+                Animation::new(Duration::from_millis(205)).with_easing(ease_in_out),
+                |d, t| d.opacity(0.25 + 0.75 * t),
             ))
         } else {
             center.child(content)
         };
         outer = outer.child(center);
         if let Some(sheet) = self.sheet {
-            let panel = self.overlay(sheet, docked, cx);
-            if docked || !self.motion || sheet == Sheet::Menu {
+            let panel = self.overlay(sheet, cx);
+            if !animate {
                 outer = outer.child(panel)
             } else {
                 outer = outer.child(panel.with_animation(
                     ("panel", self.form_epoch as usize),
-                    Animation::new(Duration::from_millis(185)).with_easing(ease_out_quint()),
-                    |d, t| d.opacity(t).right(px(-28. * (1. - t))),
+                    Animation::new(Duration::from_millis(155)).with_easing(ease_in_out),
+                    |d, t| d.opacity(t),
                 ))
             }
         }

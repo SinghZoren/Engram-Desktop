@@ -6,7 +6,9 @@ mod client;
 mod forms;
 mod hub;
 mod input;
+mod motion;
 mod pages;
+mod storage;
 mod style;
 #[cfg(feature = "visual-tests")]
 mod visual;
@@ -90,6 +92,7 @@ enum Sheet {
     Automation,
     Review,
     Shutdown,
+    MoveVault,
     Filter,
 }
 #[derive(Clone)]
@@ -101,6 +104,9 @@ enum Msg {
     Theme,
     Motion,
     Compose,
+    PickVault,
+    MoveVault,
+    Prefill(Sheet, String),
     InstallCli,
     Run(Command),
     Save,
@@ -169,6 +175,9 @@ struct Ui {
     focus: FocusHandle,
     ink: Ink,
     motion: bool,
+    hover: motion::Hover,
+    vault: String,
+    phase: std::rc::Rc<std::cell::Cell<f32>>,
     cli: Option<cli::Status>,
     prompt: Entity<TextInput>,
     data: Value,
@@ -200,9 +209,11 @@ impl Ui {
             focus,
             ink: Ink::new(!theme_file().is_some_and(|p| p.exists())),
             motion: true,
+            hover: Default::default(),
+            vault: storage::location(),
+            phase: Default::default(),
             cli: None,
-            prompt: cx
-                .new(|cx| TextInput::new("", "Describe a task for your team…", false, false, cx)),
+            prompt: cx.new(|cx| TextInput::new("", "Search your vault…", false, false, cx)),
             data: Value::Null,
             sheet: None,
             form: Form::default(),
@@ -239,6 +250,8 @@ impl Ui {
             task.abort()
         }
         self.workspace = ws;
+        self.hover = Default::default();
+        self.vault = storage::location();
         self.epoch += 1;
         let epoch = self.epoch;
         self.data = Value::Null;
@@ -246,8 +259,7 @@ impl Ui {
         self.notice.clear();
         self.error.clear();
         self.page = Page::Hub;
-        self.prompt =
-            cx.new(|cx| TextInput::new("", "Describe a task for your team…", false, false, cx));
+        self.prompt = cx.new(|cx| TextInput::new("", "Search your vault…", false, false, cx));
         self.filter = "All";
         self.agent_filter.clear();
         self.gateway = Value::Null;
@@ -293,6 +305,7 @@ impl Ui {
         .detach();
     }
     fn dismiss(&mut self) {
+        self.hover = Default::default();
         self.sheet = None;
         self.form = Form::default();
         self.form_epoch += 1;
@@ -342,15 +355,14 @@ impl Ui {
                         if app.sheet == Some(Sheet::NewTask) {
                             app.page = Page::Tasks;
                             app.filter = "All";
-                            app.prompt = cx.new(|cx| {
-                                TextInput::new(
-                                    "",
-                                    "Describe a task for your team…",
-                                    false,
-                                    false,
-                                    cx,
-                                )
-                            });
+                        } else if app.sheet == Some(Sheet::Note) {
+                            app.page = Page::Memory;
+                            app.filter = "All";
+                            app.memory_results = None;
+                        } else if app.sheet == Some(Sheet::Post) {
+                            app.page = Page::Inbox;
+                            app.filter = "Notes";
+                            app.agent_filter.clear();
                         }
                         app.dismiss();
                         if app.page == Page::Gateway {
@@ -393,6 +405,8 @@ impl Ui {
                     }
                     Reply::Search => {
                         app.dismiss();
+                        app.page = Page::Memory;
+                        app.filter = "All";
                         app.memory_results = value.as_array().cloned();
                     }
                 }
@@ -403,7 +417,8 @@ impl Ui {
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.dismiss();
         self.page = page;
-        self.filter = "All";
+        self.hover = Default::default();
+        self.filter = if page == Page::Inbox { "Notes" } else { "All" };
         self.agent_filter.clear();
         self.memory_results = None;
         if page == Page::Settings {
@@ -476,16 +491,30 @@ impl Ui {
                 })
                 .detach();
             }
+            Msg::PickVault => self.choose_vault(cx),
+            Msg::MoveVault => self.move_vault(cx),
+            Msg::Prefill(sheet, body) => {
+                self.open_form(sheet, String::new(), w, cx);
+                self.field("body", &body, "", cx);
+                self.form.fields["body"]
+                    .read(cx)
+                    .focus_handle(cx)
+                    .focus(w, cx);
+            }
             Msg::Motion => self.motion = !self.motion,
             Msg::Compose => {
                 let draft = self.prompt.read(cx).content.trim().to_owned();
-                self.open_form(Sheet::NewTask, String::new(), w, cx);
+                self.focus.focus(w, cx);
+                self.go(Page::Memory, cx);
                 if !draft.is_empty() {
-                    self.field("title", &draft, "What needs doing?", cx);
-                    self.form.fields["description"]
-                        .read(cx)
-                        .focus_handle(cx)
-                        .focus(w, cx);
+                    self.call(
+                        Command::Search {
+                            query: draft,
+                            source: String::new(),
+                        },
+                        Reply::Search,
+                        cx,
+                    )
                 }
             }
             Msg::Run(cmd) => {
@@ -514,7 +543,10 @@ impl Ui {
                 }
             }
             Msg::Select(k, v) => {
-                if k == "model" {
+                if k == "thread" {
+                    self.go(Page::Inbox, cx);
+                    self.agent_filter = v;
+                } else if k == "model" {
                     self.field("model", &v, "Model ID", cx);
                     self.form.extra = Value::Null;
                 } else if k == "agent_filter" {
@@ -546,7 +578,11 @@ impl Ui {
             Msg::Bridge(action) => self.bridge(action, cx),
             Msg::Models => self.discover(cx),
             Msg::MemorySearch => self.open_form(Sheet::Filter, "memory".into(), w, cx),
-            Msg::ClearSearch => self.memory_results = None,
+            Msg::ClearSearch => {
+                self.memory_results = None;
+                self.prompt =
+                    cx.new(|cx| TextInput::new("", "Search your vault…", false, false, cx));
+            }
         }
         cx.notify();
     }

@@ -16,6 +16,7 @@ async fn ensure_core() -> Result<()> {
     if call("local", Command::Status).await.is_ok() {
         return Ok(());
     }
+    ipc::vault_dir(&ipc::data_dir()?)?;
     let mut process = Process::new(ipc::daemon_path()?);
     #[cfg(windows)]
     {

@@ -16,7 +16,6 @@ pub struct Ink {
     pub soft: u32,
     pub muted: u32,
     pub rule: u32,
-    pub hover: u32,
     pub active: u32,
     pub accent: u32,
     pub green: u32,
@@ -31,9 +30,8 @@ impl Ink {
                 side: 0x16191f,
                 text: 0xf2f3f6,
                 soft: 0xc9cbd2,
-                muted: 0x989da9,
+                muted: 0xaaaebb,
                 rule: 0x292c34,
-                hover: 0x1c1f27,
                 active: 0x252934,
                 accent: 0xff986e,
                 green: 0x70dcb1,
@@ -46,9 +44,8 @@ impl Ink {
                 side: 0xf0f2f7,
                 text: 0x171a24,
                 soft: 0x404454,
-                muted: 0x656b7b,
+                muted: 0x5b6373,
                 rule: 0xe0e3ea,
-                hover: 0xf0f2f7,
                 active: 0xe7eaf2,
                 accent: 0xb54420,
                 green: 0x237555,
@@ -167,7 +164,7 @@ pub fn section(s: impl Into<SharedString>, ink: Ink) -> Div {
         .flex_none()
         .border_b_1()
         .border_color(rgb(ink.rule))
-        .child(strong(s, ink.muted, 12.))
+        .child(strong(s, ink.soft, 14.))
 }
 pub fn blank(title: &str, detail: &str, ink: Ink) -> Div {
     col()

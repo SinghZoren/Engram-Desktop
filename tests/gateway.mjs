@@ -210,10 +210,10 @@ try {
   assert.equal((await fetch(base + "/.well-known/poppy.json")).status, 404);
   if (walkthrough)
     await inspectDesktop("Inspect the empty workspace and connector setup.");
-  const pair = (name, scopes) =>
-    cli("personal", "pair", name, "--scopes", scopes);
-  const a = pair("Atlas", "inbox,work,messages,propose"),
-    b = pair("Rowan", "inbox,work,search");
+  const pair = (name, platform, scopes) =>
+    cli("personal", "pair", name, "--platform", platform, "--scopes", scopes);
+  const a = pair("Claude", "duet", "inbox,work,messages,propose"),
+    b = pair("Muse", "muse", "inbox,work,search");
   const state = () => cli("personal", "inbox");
   assert(state().connections.every((c) => !c.authenticated && !c.active));
   let first = client(a),
@@ -238,7 +238,7 @@ try {
   console.log(
     "Two MCP clients authenticated. All 13 tools discovered. Scope escalation rejected.",
   );
-  cli("memory", "add", "Launch window is October.");
+  cli("memory", "add", "Launch window is October. Send the preview to the design team first.");
   cli("memory", "add", "Private launch notes", "--private");
   const id = cli(
     "tasks",
@@ -268,10 +268,10 @@ try {
     detail: "Gathering launch dates",
     key: "progress",
   });
-  if (walkthrough) await inspectDesktop("Inspect Atlas at 50% before restart.");
+  if (walkthrough) await inspectDesktop("Inspect Claude at 50% before restart.");
   const note = {
     to: b.id,
-    content: "Please check the release window.",
+    content: "Can you check the October launch window against the project notes?",
     key: "send",
   };
   await first.call("messages.send", note);
@@ -281,8 +281,20 @@ try {
     { ...note, content: "Duplicate key" },
     true,
   );
+  const suggestion = "Use captions for every video preview.";
+  const { proposal } = await first.call("memory.propose", {
+    content: suggestion, kind: "preference", key: "captions",
+  });
+  const searchCaptions = () => second.call("memory.search", { query: "captions" });
+  assert.deepEqual(await searchCaptions(), []);
+  const review = cli("approvals").find((item) => item.resource === proposal);
+  cli("decide", review.id, "--approve");
+  const [approved] = await searchCaptions();
+  assert.equal(approved.content, suggestion);
+  assert.equal(approved.source, a.id);
+  assert.deepEqual(await second.call("memory.search", {query:"Private"}), []);
   await first.call("memory.propose", {
-    content: "Launch hypothesis",
+    content: "Move the launch to the first Tuesday in October.",
     key: "proposal",
   });
   await stop(gateway);
@@ -291,6 +303,7 @@ try {
   first = client(a);
   second = client(b);
   await Promise.all([first.connect(), second.connect()]);
+  assert.equal((await searchCaptions())[0].content, suggestion);
   assert.equal((await first.call("tasks.list"))[0].status, "running");
   const result = {
     id,
@@ -320,7 +333,7 @@ try {
   assert.equal((await second.call("messages.read")).length, pending.length);
   const shared = await second.call("memory.search", { query: "launch" });
   assert.equal(shared.length, 1);
-  assert.equal(shared[0].content, "Launch window is October.");
+  assert.equal(shared[0].content, "Launch window is October. Send the preview to the design team first.");
   const next = await second.call("tasks.claim", { id: follow, key: "review" });
   assert.equal(next.task.previous_artifact, result.artifact);
   await second.call("tasks.submit_result", {
@@ -348,6 +361,10 @@ try {
   console.log(
     "Lease and message recovered after restart. Results, acknowledgments, handoff, review and shared memory passed.",
   );
+  const ownerNote = "Please check the captions on the preview before sharing it.";
+  cli("personal", "send", b.id, ownerNote);
+  assert.equal((await second.call("inbox.list"))[0].content, ownerNote);
+  assert(!(await first.call("inbox.list")).some((item) => item.content === ownerNote));
   if (walkthrough || process.argv.includes("--show"))
     await inspectDesktop("Inspect the completed handoff and inbox.");
   pipe = spawn(exe("engram-gateway"), ["--stdio"], {

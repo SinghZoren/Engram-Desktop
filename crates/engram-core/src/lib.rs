@@ -66,6 +66,7 @@ mod inbox;
 mod local;
 mod memory;
 mod startup;
+pub mod vault;
 
 #[derive(Clone)]
 pub struct Core {
@@ -110,9 +111,12 @@ fn authorized(role: Role, ws: &str, c: &Command) -> bool {
 }
 impl Core {
     pub async fn open(path: &Path) -> Result<Self> {
+        Self::open_database(path, true).await
+    }
+    pub async fn open_database(path: &Path, create: bool) -> Result<Self> {
         let options = SqliteConnectOptions::new()
             .filename(path)
-            .create_if_missing(true)
+            .create_if_missing(create)
             .journal_mode(SqliteJournalMode::Wal)
             .foreign_keys(true)
             .busy_timeout(Duration::from_secs(5));

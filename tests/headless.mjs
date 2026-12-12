@@ -2,6 +2,7 @@ import { spawn, execFileSync } from "node:child_process";
 import {
   mkdtempSync,
   readFileSync,
+  renameSync,
   writeFileSync,
   existsSync,
   rmSync,
@@ -52,8 +53,8 @@ try {
       timeout: 3000,
     }),
   );
-  const a = cli("agents", "add", "Sage").id;
-  const b = cli("agents", "add", "Echo").id;
+  const a = cli("agents", "add", "Research").id;
+  const b = cli("agents", "add", "Editing").id;
   assert.equal(cli("agents", "list").length, 2);
   cli("memory", "add", "Hidden", "--private");
   cli("memory", "add", "Shared record");
@@ -138,12 +139,27 @@ try {
   );
   cli("daemon", "stop");
   for (let i = 0; core.exitCode === null && i < 50; i++) await sleep(30);
+  const relocate = () => execFileSync(exe("engram-daemon"), ["--move-vault", dir], {env, stdio: "pipe", timeout: 6000});
+  relocate();
+  const vault = join(dir, "Engram Vault");
+  assert(existsSync(join(vault, "engram.sqlite")));
+  assert(existsSync(join(dir, "engram.sqlite")));
+  assert.throws(relocate, /already exists/);
+  renameSync(vault, vault + ".offline");
+  assert.throws(() => execFileSync(exe("engram-daemon"), [], {env, stdio:"pipe", timeout:3000}), /Reconnect the drive/);
+  assert(!existsSync(vault));
+  renameSync(vault + ".offline", vault);
   core = await start();
+  cli("memory", "add", "After moving");
+  cli("daemon", "stop");
+  for (let i = 0; core.exitCode === null && i < 50; i++) await sleep(30);
+  core = await start();
+  assert.equal(cli("memory", "search", "After").length, 1);
   assert.equal(cli("tasks", "get", id).task.status, "completed");
   assert.equal(cli("memory", "search", "Hidden").length, 1);
   cli("daemon", "stop");
   console.log(
-    "Headless integration passed · CLI, authenticated IPC, single writer, all nine MCP tools, handoff, restart",
+    "Headless integration passed · CLI, authenticated IPC, single writer, all nine MCP tools, handoff, vault move, missing drive, restart",
   );
 } finally {
   if (mcp && mcp.exitCode === null) mcp.kill();

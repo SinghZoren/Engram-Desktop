@@ -66,8 +66,15 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                     .update(cx, |ui, w, cx| {
                         ui.dismiss();
                         ui.page = page;
+                        ui.filter = if page == Page::Inbox { "Notes" } else { "All" };
+                        if page == Page::Settings {
+                            ui.cli = cli::check().ok();
+                        }
                         if let Some((s, id)) = sheet {
                             ui.open_form(s, id.into(), w, cx);
+                            if s == Sheet::Pair {
+                                ui.busy = false;
+                            }
                         }
                         cx.notify();
                     })
@@ -94,7 +101,7 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                 handle.update(cx, |ui, _, cx| ui.gateway_form(cx)).unwrap();
                 render("gateway", cx);
                 show(Page::Agents, Some((Sheet::Pair, "muse")), cx);
-                render("manual", cx);
+                render("muse", cx);
             } else if tasks.len() == 1 {
                 show(Page::Tasks, None, cx);
                 render("running-task", cx);
@@ -103,7 +110,6 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                     (Page::Hub, "connected"),
                     (Page::Tasks, "overview"),
                     (Page::Inbox, "inbox"),
-                    (Page::Team, "team"),
                     (Page::Agents, "personal-agents"),
                     (Page::Settings, "settings"),
                     (Page::Memory, "memory"),
@@ -144,7 +150,20 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                         ui.open_form(Sheet::Contact, id, w, cx);
                     })
                     .unwrap();
+                handle
+                    .update(cx, |ui, _, cx| {
+                        ui.busy = false;
+                        ui.ink = Ink::new(true);
+                        cx.notify();
+                    })
+                    .unwrap();
                 render("permissions", cx);
+                show(Page::Inbox, None, cx);
+                render("messages-dark", cx);
+                show(Page::Memory, None, cx);
+                render("vault-dark", cx);
+                show(Page::Hub, None, cx);
+                render("connected-dark", cx);
             }
             cx.quit();
         });

@@ -126,19 +126,15 @@ impl Ui {
             }
             Pair => {
                 self.field("name", platform(&id).name, "Assistant name", cx);
-                self.put(
-                    "mode",
-                    if matches!(id.as_str(), "muse" | "dots") {
-                        "manual"
-                    } else {
-                        "token"
-                    },
-                );
-                self.form.toggles.push("work");
+                self.put("mode", if id == "dots" { "oauth" } else { "token" });
+                self.form.toggles.extend(["messages", "search", "propose"]);
                 for field in ["issuer", "subject", "client"] {
                     self.field(field, "", "", cx)
                 }
-                if id != "muse" {
+                self.bridge("detect", cx)
+            }
+            Contact => {
+                if self.workspace == "local" {
                     self.bridge("detect", cx)
                 }
             }
@@ -171,7 +167,7 @@ impl Ui {
                 focus = "secret";
             }
             Note => {
-                self.field("body", "", "Information to remember", cx);
+                self.field("body", "", "Write a project note or preference…", cx);
                 self.put("kind", "fact");
                 focus = "body";
             }
@@ -384,8 +380,9 @@ impl Ui {
                     .bg(rgb(k.paper))
                     .border_1()
                     .border_color(rgb(k.rule))
-                    .rounded(px(6.))
-                    .px(px(10.))
+                    .rounded(px(12.))
+                    .bg(rgb(k.side))
+                    .px(px(13.))
                     .py(px(8.))
                     .cursor_text()
                     .on_mouse_down(MouseButton::Left, move |_, w, cx| focused.focus(w, cx))
@@ -517,19 +514,17 @@ impl Ui {
  .child(rule(k)).when(live,|d|d.child(self.endpoint(cx)))
  .child(row().gap(px(14.)).child(div().w(px(120.)).child(self.input("port","Loopback port",cx))).child(div().flex_1().child(self.input("origin","Public origin for the next start",cx))))
  .child(label("Engram listens on 127.0.0.1. A remote assistant needs an HTTPS proxy you control. Setting an origin here does not publish a tunnel.",k.soft,14.).line_height(px(22.)))
- .child(actions).child(self.setting("Personal agents","Pair assistants and verify access to their inbox.","Manage agents",Msg::Go(Page::Agents),cx)))
+ .child(actions).child(self.setting("Agents","Pair assistants and verify access to their inbox.","Manage agents",Msg::Go(Page::Agents),cx)))
     }
     fn pairing(&self, cx: &Context<Self>) -> Div {
         let f = &self.form;
         let k = self.ink;
         let p = platform(&f.id);
-        let mut modes = choices(&[("manual", "Manual handoff")]);
-        if p.id != "muse" {
-            modes.insert(0, ("oauth".into(), "OAuth identity".into()));
-            if p.id != "dots" {
-                modes.insert(0, ("token".into(), "Private bearer token".into()))
-            }
-        }
+        let modes = choices(&[
+            ("token", "MCP · Bearer key"),
+            ("oauth", "MCP · OAuth"),
+            ("manual", "Manual handoff"),
+        ]);
         let mut view = col()
             .gap(px(17.))
             .child(
@@ -540,9 +535,7 @@ impl Ui {
             )
             .child(label(p.setup, k.soft, 14.).line_height(px(21.)))
             .child(self.input("name", "Display name", cx))
-            .when(modes.len() > 1, |d| {
-                d.child(self.choose("mode", "Connection method", modes, cx))
-            });
+            .child(self.choose("mode", "Connection method", modes, cx));
         if f.val("mode") == "manual" {
             return view.child(label("You’ll copy tasks and paste replies. This creates a local inbox without connecting to the service.",k.muted,14.));
         }
@@ -558,7 +551,7 @@ impl Ui {
                 .child(self.input("subject", "Subject", cx))
                 .child(self.input("client", "Client ID", cx));
         }
-        view = view.child(section("What this assistant can do", k)).child(
+        view = view.child(section("Access to this workspace", k)).child(
             row()
                 .gap(px(9.))
                 .child(icon("lock", 16., k.muted))
@@ -600,6 +593,7 @@ impl Ui {
         }
         v.child(self.endpoint(cx))
             .child(label(p.setup, k.soft, 14.))
+            .child(self.connector_copy(f.val("mode") == "oauth", cx))
             .child(row().child(self.btn(
                 "Check connection",
                 open(Sheet::Contact, &f.id),
@@ -612,97 +606,174 @@ impl Ui {
         let f = &self.form;
         let id = &f.id;
         let c = find(&self.data, "connections", id);
-        let p = platform(string(c, "platform"));
-        let agent = find(&self.data, "agents", id);
         if c.is_null() {
-            return label("Waiting for Core…", k.soft, 14.);
+            return label("Waiting for Core…", k.soft, 15.);
         }
-        let mut v = col().gap(px(17.)).child(
-            row().gap(px(12.)).child(logo(p.id, k, 35.)).child(
-                col()
-                    .child(strong(name(&self.data, id), k.text, 19.))
-                    .child(status(health(c, Utc::now().timestamp_millis()), k)),
-            ),
+        let p = platform(string(c, "platform"));
+        let method = match string(c, "mode") {
+            "manual" => "Manual handoff",
+            "oauth" => "MCP · OAuth",
+            _ => "MCP · Bearer key",
+        };
+        let mut v = col().gap(px(20.)).child(
+            row()
+                .gap(px(19.))
+                .child(
+                    row()
+                        .size(px(74.))
+                        .flex_none()
+                        .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(rgb(k.accent).opacity(0.4))
+                        .bg(rgb(k.side))
+                        .child(logo(p.id, k, 41.)),
+                )
+                .child(
+                    col()
+                        .flex_1()
+                        .gap(px(4.))
+                        .child(strong(name(&self.data, id), k.text, 25.).truncate())
+                        .child(
+                            row()
+                                .gap(px(14.))
+                                .child(status(health(c, Utc::now().timestamp_millis()), k))
+                                .child(label(method, k.muted, 14.)),
+                        ),
+                ),
         );
         if !c["revoked"].is_null() {
             return v.child(label(
-                "Access has been revoked. Pair again to give this assistant a new identity.",
+                "Access revoked. Pair again to reconnect.",
                 k.soft,
-                14.,
+                15.,
             ));
         }
+        let manual = c["mode"] == "manual";
         v = v.child(
             row()
-                .gap(px(8.))
-                .when(eligible(agent), |d| {
-                    d.child(self.btn("Assign task", open(Sheet::NewTask, id), true, cx))
+                .gap(px(10.))
+                .when(!manual, |r| {
+                    r.child(self.btn("Message", open(Sheet::Post, id), true, cx))
                 })
-                .child(self.btn("Send note", open(Sheet::Post, id), false, cx)),
-        );
-        if c["mode"] == "manual" {
-            v = v.child(label(
-                "Manual handoff. Copy each task and paste its reply from the task inspector.",
-                k.soft,
-                14.,
-            ))
-        } else {
-            v=v.child(label(format!("{}   ·   Last activity {}",if c["mode"]=="oauth"{"OAuth"}else{"Bearer token"},when(&c["active"])),k.soft,13.))
- .child(section("Connection test",k))
- .child(label("Start a test, then send the prompt to the assistant. Both capability and inbox calls must arrive after the test starts.",k.soft,14.))
- .child(row().gap(px(9.)).child(self.btn(if f.probe==0{"Start test"}else{"Restart test"},Msg::Probe,true,cx)).child(self.btn("Copy test prompt",Msg::Copy(TEST.into()),false,cx)));
-            if f.probe > 0 {
-                let passed = test_passed(c, f.probe);
-                v = v.child(strong(
-                    if passed {
-                        "Verified both tool calls"
-                    } else {
-                        "Waiting for both tool calls…"
-                    },
-                    if passed { k.green } else { k.accent },
-                    14.,
-                ))
-            }
-            v = v.child(section("Permissions and observed use", k));
-            for (grant, title) in GRANTS {
-                let s = grant_status(c, grant);
-                v = v.child(
-                    row()
-                        .gap(px(12.))
-                        .child(label(title, k.soft, 13.).flex_1())
-                        .child(strong(s, if s == "Used" { k.green } else { k.muted }, 13.)),
-                );
-            }
-            let declared = report(&c["declared"]);
-            if let Some(items) = declared.as_array().filter(|a| !a.is_empty()) {
-                v = v.child(label(
-                    format!(
-                        "Client reports {}",
-                        items
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                    k.soft,
-                    13.,
-                ))
-            }
-            if p.id == "grok" {
-                v = v.child(row().child(self.btn(
-                    "Copy routine prompt",
-                    Msg::Copy(ROUTINE.into()),
+                .child(self.btn(
+                    "View messages",
+                    Msg::Select("thread", id.clone()),
                     false,
                     cx,
-                )))
+                ))
+                .when(eligible(find(&self.data, "agents", id)), |d| {
+                    d.child(self.btn("New task", open(Sheet::NewTask, id), false, cx))
+                }),
+        );
+        if manual {
+            v=v.child(label("Manual handoff uses copy and paste. Connect over MCP to share your vault and messages.",k.soft,15.));
+        } else {
+            let mut grants = col()
+                .rounded(px(17.))
+                .bg(rgb(k.side))
+                .px(px(21.))
+                .py(px(15.))
+                .gap(px(4.))
+                .child(strong("Access to this workspace", k.text, 16.).mb(px(9.)));
+            for (grant, title) in GRANTS {
+                let observed = grant_status(c, grant);
+                let (caption, tint) = match observed {
+                    "Restricted" => ("Off", k.muted),
+                    "Used" => ("In use", k.green),
+                    _ => ("Allowed", k.soft),
+                };
+                grants = grants.child(
+                    row()
+                        .h(px(32.))
+                        .gap(px(11.))
+                        .child(icon(
+                            if caption == "Off" { "lock" } else { "check" },
+                            15.,
+                            tint,
+                        ))
+                        .child(label(title, k.soft, 15.).flex_1())
+                        .child(strong(caption, tint, 14.)),
+                );
             }
-            v = v.child(label(p.setup, k.muted, 13.));
+            v = v.child(grants).child(
+                self.hit("diagnostics", Msg::Toggle("diagnostics"), cx)
+                    .px(px(8.))
+                    .py(px(8.))
+                    .gap(px(9.))
+                    .child(icon("cable", 18., k.soft))
+                    .child(strong("Setup and connection test", k.soft, 15.).flex_1())
+                    .child(icon(
+                        if f.has("diagnostics") {
+                            "chevron-down"
+                        } else {
+                            "chevron-right"
+                        },
+                        17.,
+                        k.soft,
+                    )),
+            );
+            if f.has("diagnostics") {
+                v=v.child(self.endpoint(cx)).child(label(p.setup,k.soft,15.))
+                   .child(self.connector_copy(c["mode"]=="oauth",cx))
+                   .child(label("Start a test, then send the test prompt to the assistant. Engram checks for new capability and inbox calls.",k.soft,15.))
+                   .child(row().gap(px(10.)).child(self.btn(if f.probe==0{"Start test"}else{"Restart test"},Msg::Probe,true,cx))
+                          .child(self.btn("Copy test prompt",Msg::Copy(TEST.into()),false,cx)));
+                if f.probe > 0 {
+                    let passed = test_passed(c, f.probe);
+                    v = v.child(strong(
+                        if passed {
+                            "Both calls verified"
+                        } else {
+                            "Waiting for both calls…"
+                        },
+                        if passed { k.green } else { k.accent },
+                        14.,
+                    ))
+                }
+                if p.id == "grok" {
+                    v = v.child(row().child(self.btn(
+                        "Copy routine prompt",
+                        Msg::Copy(ROUTINE.into()),
+                        false,
+                        cx,
+                    )));
+                }
+            }
         }
-        v.child(rule(k)).child(row().child(self.btn(
-            "Revoke access…",
-            open(Sheet::Revoke, id),
-            false,
-            cx,
-        )))
+        v.child(rule(k)).child(
+            row()
+                .justify_between()
+                .child(label(
+                    format!("Last activity  ·  {}", when(&c["active"])),
+                    k.muted,
+                    13.,
+                ))
+                .child(
+                    self.hit("revoke", open(Sheet::Revoke, id), cx)
+                        .p(px(8.))
+                        .child(strong("Revoke access…", k.red, 14.)),
+                ),
+        )
+    }
+    fn connector_copy(&self, oauth: bool, cx: &Context<Self>) -> Div {
+        let endpoint = string(&self.gateway["health"], "endpoint");
+        if let Some(text) = connector_request(endpoint, oauth) {
+            row()
+                .gap(px(12.))
+                .child(self.btn("Copy setup request", Msg::Copy(text), false, cx))
+                .child(
+                    label(
+                        "Includes the endpoint and instructions only.",
+                        self.ink.muted,
+                        14.,
+                    )
+                    .flex_1(),
+                )
+        } else {
+            col().gap(px(10.)).child(label("For a cloud assistant, set up a reachable HTTPS gateway in Connections first. Then copy the setup request here.",self.ink.soft,14.))
+            .child(row().child(self.btn("Open Connections",Msg::Go(Page::Gateway),false,cx)))
+        }
     }
 }
 
@@ -724,7 +795,7 @@ impl Ui {
                     row()
                         .gap(px(8.))
                         .when(self.workspace == "local", |d| {
-                            d.child(self.btn("Personal agents", Msg::Go(Page::Agents), true, cx))
+                            d.child(self.btn("Agents", Msg::Go(Page::Agents), true, cx))
                         })
                         .child(self.btn("Add worker", open(Sheet::Worker, ""), false, cx)),
                 );
@@ -1121,7 +1192,7 @@ impl Ui {
         let query = self.form.get("query", cx).to_lowercase();
         let mut v = col().gap(px(8.)).child(self.input(
             "query",
-            "Pages, recent tasks, agents and memory",
+            "Pages, agents, vault entries and tasks",
             cx,
         ));
         let mut results = vec![];
@@ -1173,7 +1244,7 @@ impl Ui {
         let mut v = col().gap(px(17.));
         match sheet{
  Menu=>unreachable!(),
-            Workspace=>v.child(self.setting("Personal","Your local agents and tasks.","Open",Msg::Switch("local"),cx)).child(self.setting("Demo","A separate workspace with simulated workers.","Try demo",Msg::Switch("demo"),cx)),
+            Workspace=>v.child(self.setting("Personal","Your agents and shared vault.","Open",Msg::Switch("local"),cx)).child(self.setting("Demo","A separate workspace with simulated workers.","Try demo",Msg::Switch("demo"),cx)),
  Search=>self.find_view(cx),
  NewTask|Post|Automation=>self.assignment(sheet,cx),
  Pair=>self.pairing(cx),
@@ -1181,7 +1252,7 @@ impl Ui {
  Contact=>self.contact(cx),
  Revoke=>v.child(label(format!("Revoke access for {}? This invalidates its credentials and interrupts outstanding work. A new pairing will be required to reconnect.",name(&self.data,id)),k.soft,15.)).child(row().child(self.btn("Revoke access",Msg::Run(Command::Revoke{id:id.clone()}),true,cx))),
  Worker|WorkerDetails|Key|Local=>self.worker_form(sheet,cx),
- Note=>v.child(self.input("body","Content",cx)).child(self.choose("kind","Type",choices(&[("fact","Fact"),("preference","Preference"),("observation","Observation"),("hypothesis","Hypothesis")]),cx)).child(self.check("private","Keep private",cx)).child(label("Assistants with memory access can search shared entries.",k.muted,13.)),
+ Note=>v.child(self.input("body","Content",cx)).child(self.choose("kind","Type",choices(&[("fact","Fact"),("preference","Preference"),("observation","Observation"),("hypothesis","Hypothesis")]),cx)).child(self.check("private","Private · only you can see this",cx)).child(label("Assistants with memory access can search shared entries.",k.muted,13.)),
  Edit=>{
  v=v.child(self.input("body","Content",cx)).child(row().child(self.btn("Request deletion",Msg::Run(Command::Forget{id:id.clone()}),false,cx)));
  if let Some(history)=f.extra.as_array().filter(|r|!r.is_empty()){
@@ -1202,6 +1273,7 @@ impl Ui {
  }
  Task=>self.task_view(false,cx),
  Review=>self.review(cx),
+ MoveVault=>self.confirm_vault(cx),
  Shutdown=>v.child(label("Stopping Core interrupts running tasks and the managed gateway. Scheduled work resumes when Core restarts.",k.soft,15.)).child(row().child(self.btn("Stop Core",Msg::Run(Command::Shutdown),true,cx))),
  }
     }
@@ -1219,10 +1291,10 @@ impl Ui {
                 if f.val("mode") == "manual" {
                     "Add manual assistant"
                 } else {
-                    "Pair assistant"
+                    "Create MCP connection"
                 }
             }
-            Note => "Save memory",
+            Note => "Save to vault",
             Edit => "Save changes",
             Key => "Store key",
             Local | Worker => "Add worker",
@@ -1236,7 +1308,7 @@ impl Ui {
             _ => return None,
         })
     }
-    pub(super) fn overlay(&self, sheet: Sheet, docked: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn overlay(&self, sheet: Sheet, cx: &Context<Self>) -> Div {
         use Sheet::*;
         let k = self.ink;
         let title = match sheet {
@@ -1248,29 +1320,37 @@ impl Ui {
             Automation => "New automation",
             Task => "Task details",
             Pair => "Connect an assistant",
-            Contact => "Agent details",
+            Contact => "Assistant",
             Revoke => "Revoke access",
-            Token => "Assistant added",
-            Note => "New memory",
-            Edit => "Edit memory",
+            Token => "Finish connecting",
+            Note => "New vault entry",
+            Edit => "Edit entry",
             Worker => "Add worker",
             WorkerDetails => "Worker details",
             Local => "Local worker",
             Key => "Developer credential",
-            Filter if self.form.id == "memory" => "Search memory",
+            Filter if self.form.id == "memory" => "Search vault",
             Filter => "Filter by agent",
             Review => "Review request",
             Shutdown => "Stop Core?",
+            MoveVault => "Move your vault?",
         };
         let mut panel = col()
             .occlude()
-            .h_full()
-            .w(px(if docked { 458. } else { 508. }))
-            .flex_none()
+            .max_h(relative(0.91))
+            .w(px(
+                if matches!(sheet, Contact | Pair | Task | Local | WorkerDetails) {
+                    626.
+                } else {
+                    570.
+                },
+            ))
+            .rounded(px(24.))
+            .overflow_hidden()
             .bg(rgb(k.paper))
-            .border_l_1()
+            .border_1()
             .border_color(rgb(k.rule))
-            .when(!docked, |d| d.shadow_lg())
+            .shadow_lg()
             .child(
                 row()
                     .flex_none()
@@ -1279,13 +1359,13 @@ impl Ui {
                     .justify_between()
                     .border_b_1()
                     .border_color(rgb(k.rule))
-                    .child(strong(title, k.text, 20.))
+                    .child(strong(title, k.text, 21.))
                     .child(self.small("x", Msg::Close, cx)),
             )
             .child(
                 col()
                     .id(("sheet", self.form_epoch as usize))
-                    .flex_1()
+                    .flex_shrink(1.)
                     .min_h_0()
                     .overflow_y_scroll()
                     .p(px(27.))
@@ -1317,21 +1397,19 @@ impl Ui {
                     }),
             );
         }
-        if docked {
-            return panel;
-        }
         div()
             .flex()
-            .justify_end()
+            .items_center()
+            .justify_center()
             .absolute()
             .inset_0()
             .occlude()
-            .bg(rgba(0x10191552))
+            .bg(rgba(if k.dark { 0x03050bba } else { 0x161b2a66 }))
             .child(
                 div()
                     .id("backdrop")
-                    .flex_1()
-                    .h_full()
+                    .absolute()
+                    .inset_0()
                     .when(sheet != Token, |d| {
                         d.on_click(cx.listener(|ui, _, w, cx| ui.dispatch(Msg::Close, w, cx)))
                     }),

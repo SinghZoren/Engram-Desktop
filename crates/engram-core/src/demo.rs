@@ -10,10 +10,10 @@ pub async fn load(db: &mut Db) -> Result<()> {
     }
     let mut agents = vec![];
     for (name, desc) in [
-        ("Atlas", "Research & synthesis"),
-        ("Nova", "Writing & editing"),
-        ("Pixel", "Design review"),
-        ("Orbit", "Workflow coordination"),
+        ("Research", "Research & synthesis"),
+        ("Editor", "Writing & editing"),
+        ("Design", "Design review"),
+        ("Planning", "Workflow coordination"),
     ] {
         agents.push(agents::register(db, ws, name, "mock", "", desc).await?);
     }
@@ -86,9 +86,37 @@ pub async fn load(db: &mut Db) -> Result<()> {
         "observation",
         false,
         true,
-        "Pixel",
+        "Design",
     )
     .await?;
+    for (from, to, text) in [
+        (
+            0,
+            1,
+            "The interviews are in. Three people couldn’t find the keyboard shortcuts.",
+        ),
+        (
+            1,
+            2,
+            "Can we link the shortcuts directly from the empty screen?",
+        ),
+        (
+            2,
+            1,
+            "Yes. I’ll put the shortcut guide beside the search field.",
+        ),
+    ] {
+        exec!(
+            db,
+            "INSERT INTO messages(workspace,sender,recipient,kind,content,time) VALUES(?,?,?,?,?,?)",
+            ws,
+            &agents[from],
+            &agents[to],
+            "note",
+            text,
+            now()
+        );
+    }
     automation::add(db, ws, "Build a weekly summary", &agents[3], "manual", 60).await?;
     Ok(())
 }

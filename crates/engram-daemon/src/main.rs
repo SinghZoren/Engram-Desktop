@@ -95,9 +95,28 @@ async fn main() -> Result<()> {
         .truncate(false)
         .write(true)
         .open(dir.join("core.lock"))?;
+    let mut args = std::env::args_os().skip(1);
+    let moving = args.next().is_some_and(|a| a == "--move-vault");
+    if moving {
+        // A stop request returns just before the old process releases its lock.
+        let parent = args.next().context("Choose a destination folder")?;
+        for _ in 0..60 {
+            match lock.try_lock() {
+                Ok(()) => {
+                    return engram_core::vault::relocate(&dir, std::path::Path::new(&parent)).await;
+                }
+                Err(fs::TryLockError::WouldBlock) => {
+                    tokio::time::sleep(Duration::from_millis(50)).await
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        anyhow::bail!("Stop Core before moving the vault");
+    }
     lock.try_lock()
         .context("A daemon already owns this data directory")?;
-    let core = Core::open(&dir.join("engram.sqlite")).await?;
+    let vault = ipc::vault_dir(&dir)?;
+    let core = Core::open_database(&vault.join("engram.sqlite"), vault == dir).await?;
     let endpoint = uuid::Uuid::new_v4().simple().to_string();
     let path = ipc::address(&dir, &endpoint);
     #[cfg(windows)]

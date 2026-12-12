@@ -661,6 +661,8 @@ impl Render for TextInput {
             .on_action(cx.listener(|this, _: &NewLine, w, cx| {
                 if this.multiline {
                     this.replace_text_in_range(None, "\n", w, cx)
+                } else {
+                    cx.propagate()
                 }
             }))
             .key_context("TextInput")

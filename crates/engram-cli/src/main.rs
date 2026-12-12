@@ -58,6 +58,11 @@ enum Personal {
     Revoke {
         id: String,
     },
+    /// Leave a note in one assistant's inbox.
+    Send {
+        to: String,
+        content: String,
+    },
     Inbox,
 }
 #[derive(Subcommand)]
@@ -147,6 +152,11 @@ async fn main() -> Result<()> {
             return Ok(());
         }
         Action::Personal(action) => match action {
+            Personal::Send { to, content } => Command::Post {
+                to,
+                content,
+                task: None,
+            },
             Personal::Pair {
                 name,
                 platform,

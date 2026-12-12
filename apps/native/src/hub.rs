@@ -15,19 +15,19 @@ impl Ui {
     pub(super) fn topbar(&self, width: f32, cx: &Context<Self>) -> Div {
         let k = self.ink;
         let demo = self.workspace == "demo";
-        let compact = width < 995.;
+        let compact = width < 1070.;
         let mut tabs = row().gap(px(if compact { 2. } else { 8. }));
         for (page, title) in [
             (Page::Hub, "Hub"),
-            (Page::Tasks, "Tasks"),
-            (Page::Inbox, "Inbox"),
-            (Page::Memory, "Memory"),
+            (Page::Memory, "Vault"),
+            (Page::Inbox, "Messages"),
+            (Page::Agents, "Agents"),
         ] {
             let current = self.page == page;
             tabs = tabs.child(
                 self.hit(format!("nav-{title}"), Msg::Go(page), cx)
                     .h(px(34.))
-                    .px(px(15.))
+                    .px(px(if compact { 9. } else { 15. }))
                     .rounded_full()
                     .when(current, |d| d.bg(rgb(k.active)))
                     .child(strong(title, if current { k.text } else { k.muted }, 14.)),
@@ -35,7 +35,7 @@ impl Ui {
         }
         let secondary = !matches!(
             self.page,
-            Page::Hub | Page::Tasks | Page::Inbox | Page::Memory
+            Page::Hub | Page::Agents | Page::Inbox | Page::Memory
         );
         tabs = tabs.child(
             self.hit("more", open(Sheet::Menu, ""), cx)
@@ -75,32 +75,23 @@ impl Ui {
                     }),
             )
             .child(self.small("settings", Msg::Go(Page::Settings), cx));
-        let empty = list(&self.data, "agents").is_empty();
-        if !compact || self.page != Page::Hub {
+        let (title, action) = match self.page {
+            Page::Tasks => ("New task", open(Sheet::NewTask, "")),
+            Page::Inbox => ("Message", open(Sheet::Post, "")),
+            _ => ("New entry", open(Sheet::Note, "")),
+        };
+        {
+            let t = self.hover.value("create");
             actions = actions.child(
-                self.hit(
-                    "create",
-                    if empty {
-                        Msg::Go(Page::Agents)
-                    } else {
-                        open(Sheet::NewTask, "")
-                    },
-                    cx,
-                )
-                .ml(px(6.))
-                .h(px(34.))
-                .rounded_full()
-                .gap(px(6.))
-                .px(px(13.))
-                .bg(rgb(k.active))
-                .child(icon("plus", 15., k.text))
-                .when(!compact, |d| {
-                    d.child(strong(
-                        if empty { "Add agent" } else { "New task" },
-                        k.text,
-                        13.,
-                    ))
-                }),
+                self.hit("create", action, cx)
+                    .ml(px(6.))
+                    .h(px(36.))
+                    .rounded_full()
+                    .gap(px(7.))
+                    .px(px(if compact { 10. } else { 15. }))
+                    .bg(rgb(k.active).blend(rgb(k.accent).opacity(0.18 * t)))
+                    .child(icon("plus", 16., k.accent))
+                    .when(!compact, |d| d.child(strong(title, k.text, 14.))),
             );
         }
         row()
@@ -138,7 +129,7 @@ impl Ui {
             .border_color(rgb(k.rule))
             .shadow_lg();
         for (page, title, glyph) in PAGES {
-            if matches!(page, Page::Hub | Page::Tasks | Page::Inbox | Page::Memory) {
+            if matches!(page, Page::Hub | Page::Agents | Page::Inbox | Page::Memory) {
                 continue;
             }
             panel = panel.child(
@@ -247,7 +238,9 @@ impl Ui {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let k = self.ink;
-        let radius = (32. * scale).clamp(24., 36.);
+        let id = format!("agent-orbit-{index}");
+        let t = self.hover.value(&id);
+        let radius = (32. * scale).clamp(24., 36.) * (1. + 0.065 * t);
         let tint = match n.glyph.as_str() {
             "duet" => 0xfa926d,
             "muse" => 0x77afff,
@@ -261,13 +254,16 @@ impl Ui {
             .rounded_full()
             .size(px(2. * radius))
             .border_1()
-            .border_color(rgb(if n.running {
-                k.green
-            } else if k.dark {
-                0x424651
-            } else {
-                0xd3d7e1
-            }))
+            .border_color(
+                rgb(if n.running {
+                    k.green
+                } else if k.dark {
+                    0x424651
+                } else {
+                    0xd3d7e1
+                })
+                .blend(rgb(k.accent).opacity(t * 0.94)),
+            )
             .bg(linear_gradient(
                 165.,
                 linear_color_stop(rgb(if k.dark { 0x292d38 } else { 0xffffff }), 0.),
@@ -307,8 +303,7 @@ impl Ui {
                     .bg(rgb(if n.running { k.accent } else { k.green })),
             )
         }
-        col()
-            .id(("agent-orbit", index))
+        self.interactive(col(), id, n.action, cx)
             .absolute()
             .left(px(x - 78.))
             .top(px(y - radius))
@@ -316,11 +311,9 @@ impl Ui {
             .items_center()
             .gap(px(9.))
             .cursor_pointer()
-            .hover(move |d| d.top(px(y - radius - 3.)).text_color(rgb(k.accent)))
             .child(disk)
             .child(strong(n.title, k.text, 14.).max_w(px(152.)).truncate())
             .when(n.running, |d| d.child(label("Working", k.accent, 12.)))
-            .on_click(cx.listener(move |ui, _, w, cx| ui.dispatch(n.action.clone(), w, cx)))
     }
     pub(super) fn hub(&self, w: &Window, cx: &Context<Self>) -> Div {
         let k = self.ink;
@@ -342,7 +335,11 @@ impl Ui {
             .flex_none()
             .h(px(h))
             .overflow_hidden();
-        let moving = move |d: Div, t: f32| d.child(art(k, scale, rx, ry, t));
+        let phase = self.phase.clone();
+        let moving = move |d: Div, t: f32| {
+            phase.set(t);
+            d.child(art(k, scale, rx, ry, t))
+        };
         let background = div().absolute().inset_0();
         if live {
             sky = sky.child(
@@ -355,17 +352,11 @@ impl Ui {
                 ),
             );
         } else {
-            sky = sky.child(moving(background, 0.))
+            sky = sky.child(moving(background, self.phase.get()))
         }
-        let center = if setup {
-            Msg::Go(Page::Agents)
-        } else {
-            Msg::Compose
-        };
-        let radius = 34. * scale;
+        let radius = (34. + 3. * self.hover.value("hub-center")) * scale;
         sky = sky.child(
-            row()
-                .id("hub-center")
+            self.hit("hub-center", Msg::Go(Page::Memory), cx)
                 .absolute()
                 .left(px(width * 0.5 - radius))
                 .top(px(h * 0.47 - radius))
@@ -373,9 +364,7 @@ impl Ui {
                 .rounded_full()
                 .justify_center()
                 .cursor_pointer()
-                .hover(|s| s.bg(rgba(0xffffff14)))
-                .on_click(cx.listener(move |ui, _, w, cx| ui.dispatch(center.clone(), w, cx)))
-                .child(mark(if k.dark { 0xffccae } else { k.accent }).size(px(32. * scale))),
+                .child(mark(if k.dark { 0xffccae } else { k.accent }).size(px(radius))),
         );
         for (index, node) in nodes.into_iter().enumerate() {
             let (ox, oy) = match count {
@@ -416,9 +405,9 @@ impl Ui {
             .pt(px(12.));
         if setup {
             foot = foot
-                .child(strong("Connect your first agent", k.text, 29.))
+                .child(strong("Connect your assistants", k.text, 29.))
                 .child(label(
-                    "Choose a service above or try a team of simulated agents.",
+                    "Choose an agent above to share notes and search your vault.",
                     k.muted,
                     15.,
                 ))
@@ -449,7 +438,7 @@ impl Ui {
                         .h(px(68.))
                         .pl(px(20.))
                         .pr(px(14.))
-                        .child(icon("square-pen", 19., k.muted))
+                        .child(icon("search", 19., k.muted))
                         .child(
                             div()
                                 .flex_1()
@@ -458,6 +447,9 @@ impl Ui {
                                 .on_mouse_down(MouseButton::Left, move |_, w, cx| {
                                     focus.focus(w, cx)
                                 })
+                                .on_action(cx.listener(|ui, _: &input::NewLine, w, cx| {
+                                    ui.dispatch(Msg::Compose, w, cx)
+                                }))
                                 .child(prompt),
                         )
                         .child(
@@ -473,12 +465,19 @@ impl Ui {
                     row()
                         .gap(px(20.))
                         .child(
+                            self.hit("vault-link", Msg::Go(Page::Memory), cx)
+                                .gap(px(8.))
+                                .p(px(7.))
+                                .child(icon("book-open", 16., k.accent))
+                                .child(label("Open vault", k.soft, 14.)),
+                        )
+                        .child(
                             self.hit(
                                 "all",
                                 Msg::Go(if demo { Page::Workers } else { Page::Agents }),
                                 cx,
                             )
-                            .p(px(6.))
+                            .p(px(7.))
                             .gap(px(7.))
                             .child(icon("users", 15., k.muted))
                             .child(label(

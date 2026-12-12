@@ -212,6 +212,30 @@ pub fn data_dir() -> Result<PathBuf> {
         .data_local_dir()
         .to_owned())
 }
+/// IPC and desktop preferences stay in the user profile even when the vault moves.
+pub fn vault_dir(profile: &Path) -> Result<PathBuf> {
+    let bytes = match std::fs::read(profile.join("vault.json")) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(profile.to_owned()),
+        Err(e) => return Err(e.into()),
+    };
+    let (path, identity): (PathBuf, String) =
+        serde_json::from_slice(&bytes).context("Cannot read the saved vault location")?;
+    ensure!(path.is_absolute(), "The saved vault path must be absolute");
+    ensure!(
+        std::fs::read_to_string(path.join(".engram"))
+            .ok()
+            .as_deref()
+            == Some(identity.as_str())
+            && path
+                .join("engram.sqlite")
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.len() > 0),
+        "Reconnect the drive containing your vault at {} and try again.",
+        path.display()
+    );
+    Ok(path)
+}
 pub fn daemon_path() -> Result<PathBuf> {
     Ok(std::env::current_exe()?
         .with_file_name(format!("engram-daemon{}", std::env::consts::EXE_SUFFIX)))
