@@ -11,14 +11,13 @@ use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     time::timeout,
 };
-use ts_rs::TS;
 use uuid::Uuid;
 
 pub const VERSION: u8 = 1;
 pub const REQUEST_LIMIT: usize = 65536;
 const RESPONSE_LIMIT: usize = 16 * 1024 * 1024;
 
-#[derive(Serialize, Deserialize, Clone, TS)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     Status,
@@ -371,17 +370,4 @@ pub fn token_proof(token: &str) -> String {
 }
 pub fn oauth_proof(issuer: &str, subject: &str, client: &str) -> String {
     digest(&serde_json::json!(["oauth", issuer, subject, client]).to_string())
-}
-pub fn contract() -> String {
-    format!(
-        "// Generated with cargo run -p engram-protocol --example contracts\nexport {}\n",
-        Command::decl()
-    )
-}
-#[test]
-fn frontend_contract_is_current() {
-    assert_eq!(
-        include_str!("../../../apps/desktop/src/commands.ts").replace("\r\n", "\n"),
-        contract()
-    );
 }

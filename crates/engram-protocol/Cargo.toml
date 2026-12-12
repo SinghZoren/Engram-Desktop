@@ -14,5 +14,4 @@ uuid.workspace = true
 directories = "6"
 hmac = "0.12"
 sha2 = "0.10"
-ts-rs = { version = "11", features = ["no-serde-warnings"] }
 

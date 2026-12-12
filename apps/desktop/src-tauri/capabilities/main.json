@@ -1,3 +1,0 @@
-{
- "identifier":"desktop-main","description":"Engram's bundled UI may connect to Core or start its local sibling binary.","windows":["main"],"permissions":["allow-rpc","allow-start-core"]
-}
