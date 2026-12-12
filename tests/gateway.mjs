@@ -57,7 +57,7 @@ async function inspectDesktop(stage) {
   console.log(stage + (renderTest ? "" : " Close the ENGRAM window to continue."));
   desktop = renderTest
     ? spawn(exe("engram-desktop"), ["--render-test"], { env, stdio: "inherit" })
-    : run("engram-desktop");
+    : spawn(exe("engram-desktop"), ["--exit-on-close"], { env, stdio: "inherit" });
   const [code] = await once(desktop, "exit");
   assert.equal(code, 0);
   assert.equal(cli("status").protocol, 1);

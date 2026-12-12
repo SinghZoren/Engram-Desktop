@@ -11,7 +11,7 @@ Published builds appear under [GitHub Releases](https://github.com/SinghZoren/En
 | macOS Intel | `shasum -a 256 Engram-macOS-x64.tar.gz` | `Engram/Engram.app` |
 | Linux x64 | `sha256sum Engram-Linux-x64.tar.gz` | `Engram/engram-desktop` |
 
-Keep the whole extracted folder in a permanent, private location. The desktop starts its sibling Core process. Closing the window leaves Core running for other clients. Before upgrading, choose **Settings → Stop Core** and close Engram. Replace the application files together. Restart the gateway if you use one. **Connections → Save settings** remembers your port and public origin locally in `gateway-settings.json`. The file stays in your Engram profile when you move the vault. It contains no credentials.
+Keep the whole extracted folder in a permanent, private location. The desktop starts its sibling Core process. Closing the window leaves Core and the [tray icon](#optional-automatic-startup) running by default. Before upgrading, choose **Quit Engram and stop Core** in the tray or **Settings → Stop Core**. Replace the application files together. Restart the gateway if you use one. **Connections → Save settings** remembers your port and public origin locally in `gateway-settings.json`. The file stays in your Engram profile when you move the vault. It contains no credentials.
 
 ## Choose where the vault lives
 
@@ -68,9 +68,21 @@ With Core running, one-shot commands such as `engram status`, `engram memory sea
 
 ## Optional automatic startup
 
-Engram runs locally without an Engram account. Choose **Settings → Enable startup** if you want Core to run in the background when you sign in to your computer. On Windows this control is called **Start Core with Windows**. You can change the vault location with automatic startup on or off.
+Close the window to leave Engram running in the **Windows system tray**, **macOS menu bar** or a **Linux panel with StatusNotifier support**. Closing releases the window and leaves Core and any running gateway available. On Windows, check the hidden icons arrow near the clock. Click the Engram icon to reopen, or right-click for **Connections**, **Settings** and **Quit Engram and stop Core**. On macOS, click the icon to open its menu. Launching Engram again also opens the existing app.
 
-Automatic startup uses a Windows Run entry, a macOS LaunchAgent or a Linux systemd user service with XDG autostart on non-systemd desktops. Disable it before moving the application itself. Isolated development profiles using `ENGRAM_HOME` skip system startup registration. Starting Core leaves the MCP gateway off.
+Open **Personal → Settings → Background** to choose what happens.
+
+| Setting | What it does |
+| --- | --- |
+| Keep Engram in the system tray or menu bar | On by default. Turn it off to remove the icon when you close the window. Core still runs independently. |
+| Start Engram with Windows or at sign-in | Launches quietly without a window when you sign in to the computer. Opening Engram yourself still shows the hub. |
+| Start the gateway at sign-in | Appears when startup is enabled. First save the port and public origin under **More → Connections**. Turn this on to let assistants reconnect automatically. The gateway stays off by default. |
+
+![Windows background settings with both startup options enabled](background.png)
+
+The computer must be awake. Configure your tunnel separately to start at sign-in if you need cloud assistants. **Quit Engram and stop Core** interrupts running work and stops the gateway managed by Core. A separately managed gateway or tunnel keeps its own lifecycle.
+
+Automatic startup uses the current user's Windows Run entry, a macOS LaunchAgent or a Linux XDG autostart entry. If upgrading an older Core-only registration, switch startup off and back on once to register the desktop. Disable startup before moving the app. Isolated profiles using `ENGRAM_HOME` skip system registration. To start quietly by hand, run `engram-desktop --background`. On Linux without a compatible tray, Core still runs independently. Launch Engram again to open a window.
 
 ## Build prerequisites
 

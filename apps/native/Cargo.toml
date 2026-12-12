@@ -17,6 +17,8 @@ uuid.workspace = true
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 async-channel = "2"
+image = { version = "0.25", default-features = false, features = ["ico"] }
+tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] }
 unicode-segmentation = "1"
 chrono = "0.4"
 

@@ -97,4 +97,6 @@ The gateway caps HTTP requests at 48 KiB, 32 concurrent requests, a 25-second ti
 
 ## Repeatable acceptance run
 
+For the tray lifecycle test on a graphical desktop with a system tray, run `cargo build --locked --features engram-desktop/visual-tests` and `node tests/tray.mjs`. The test uses disposable profiles to check both startup settings, closing the window, reopening the same service and quitting. It leaves OS startup settings alone.
+
 After `cargo build --locked` run `node tests/gateway.mjs`. Add `--show` to open the isolated Windows desktop on the completed workflow. Use `--walkthrough` instead to also inspect the empty workspace and a live claim. Inspect the simulated Claude and Muse profiles in Agents, the approved preference in Vault and their exchange in Messages. Close the desktop normally. The test checks that Core still responds, revokes the first identity during a live stdio session and confirms the second retains access. Each run uses a temporary directory and a dynamic loopback port, then discards the synthetic workspace. For release verification, set `ENGRAM_BIN_DIR` to the directory containing all five binaries.

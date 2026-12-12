@@ -20,19 +20,39 @@ fn configure_profile(enabled: Option<bool>, isolated: bool) -> Result<Option<boo
         path.file_stem().is_some_and(|s| s == "engram-daemon"),
         "Configure automatic startup from a running Engram Core process."
     );
+    let desktop = path.with_file_name(format!("engram-desktop{}", std::env::consts::EXE_SUFFIX));
+    if enabled == Some(true) {
+        ensure!(
+            desktop.is_file(),
+            "Keep engram-desktop beside Core to start Engram at sign-in."
+        );
+    }
     let mut builder = AutoLaunchBuilder::new();
     builder
         .set_app_name("EngramCore")
-        .set_app_path(path.to_str().context("Installation path must use UTF-8")?)
+        .set_app_path(
+            desktop
+                .to_str()
+                .context("Installation path must use UTF-8")?,
+        )
+        .set_args(&["--background"])
         .set_windows_enable_mode(WindowsEnableMode::CurrentUser)
         .set_macos_launch_mode(MacOSLaunchMode::LaunchAgent);
-    #[cfg(windows)]
-    builder.set_args(&["--login"]);
+    let launch = builder.build()?;
+    // A tray belongs to the graphical session. Retire our old user service
+    // when the owner changes the preference, not when opening Settings.
     #[cfg(target_os = "linux")]
     if std::path::Path::new("/run/systemd/system").exists() {
-        builder.set_linux_launch_mode(auto_launch::LinuxLaunchMode::Systemd);
+        let old = builder
+            .set_linux_launch_mode(auto_launch::LinuxLaunchMode::Systemd)
+            .build()?;
+        if old.is_enabled().unwrap_or(false) {
+            if enabled.is_none() {
+                return Ok(Some(true));
+            }
+            old.disable()?;
+        }
     }
-    let launch = builder.build()?;
     match enabled {
         Some(true) => launch.enable()?,
         Some(false) => launch.disable()?,

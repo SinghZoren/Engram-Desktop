@@ -272,3 +272,95 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
     })
     .detach();
 }
+
+/// Exercise the real tray event loop and GPUI window disposal in a disposable profile.
+pub fn test_tray(tx: async_channel::Sender<tray::Action>, cx: &mut App) {
+    use tray::Action;
+    let state = cx.global::<tray::Resident>();
+    let restore = state.restore;
+    assert!(state.keep && cx.windows().is_empty());
+    cx.spawn(async move |cx| {
+        for action in [Action::Settings, Action::Connections] {
+            tx.send(action).await.unwrap();
+            tx.send(Action::Open).await.unwrap();
+            let mut ready = false;
+            for _ in 0..80 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(75))
+                    .await;
+                let Some(handle) = cx.update(|cx| {
+                    assert!(cx.windows().len() <= 1);
+                    cx.windows().first().and_then(|w| w.downcast::<Ui>())
+                }) else {
+                    continue;
+                };
+                ready = handle
+                    .update(cx, |ui, w, cx| {
+                        if ui.busy || ui.data.is_null() {
+                            return false;
+                        }
+                        if action == Action::Settings {
+                            assert!(ui.page == Page::Settings);
+                            ui.motion = false;
+                            ui.startup = Some(true);
+                            ui.cli = None;
+                            ui.vault = "Local drive · Engram Vault".into();
+                            ui.ink = Ink::new(true);
+                            w.resize(size(px(1160.), px(968.)));
+                            for enabled in [!restore, restore] {
+                                ui.dispatch(Msg::RestoreGateway, w, cx);
+                                assert_eq!(cx.global::<tray::Resident>().restore, enabled);
+                            }
+                            for keep in [false, true] {
+                                ui.dispatch(Msg::CloseToTray, w, cx);
+                                assert_eq!(cx.global::<tray::Resident>().keep, keep);
+                            }
+                        } else {
+                            assert!(ui.page == Page::Gateway);
+                            assert_eq!(ui.gateway["managed"], restore);
+                            assert_eq!(ui.gateway["health"].is_null(), !restore);
+                            if restore {
+                                assert_eq!(
+                                    ui.gateway["health"]["endpoint"],
+                                    "https://tray.example.org/mcp"
+                                );
+                            }
+                        }
+                        true
+                    })
+                    .unwrap();
+                if ready {
+                    break;
+                }
+            }
+            assert!(ready, "Desktop did not open");
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+            cx.update(|cx| {
+                let window = cx.windows()[0];
+                window
+                    .update(cx, |_, w, cx| {
+                        if action == Action::Settings && restore {
+                            std::fs::create_dir_all("target/visual").unwrap();
+                            w.refresh();
+                            w.draw(cx).clear(cx);
+                            w.render_to_image()
+                                .unwrap()
+                                .save("target/visual/background.png")
+                                .unwrap();
+                        }
+                        w.remove_window();
+                    })
+                    .unwrap();
+            });
+            cx.background_executor()
+                .timer(Duration::from_millis(150))
+                .await;
+            cx.update(|cx| assert!(cx.windows().is_empty()));
+        }
+        println!("Tray lifecycle verified");
+        tx.send(Action::Quit).await.unwrap();
+    })
+    .detach();
+}

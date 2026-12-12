@@ -220,7 +220,7 @@ impl Core {
                 "Permission denied"
             );
             let result = self.gateway.control(&action, port, &public_url).await;
-            if matches!(action.as_str(), "start" | "stop" | "save") {
+            if matches!(action.as_str(), "start" | "stop" | "save" | "resume") {
                 sqlx::query("INSERT INTO audit(time,origin,action,resource,outcome,metadata) VALUES(?,'user',?,'local',?,'gateway')")
                     .bind(now()).bind(format!("gateway.{action}")).bind(if result.is_ok() {"allowed"} else {"denied"}).execute(&self.pool).await?;
                 self.notify();

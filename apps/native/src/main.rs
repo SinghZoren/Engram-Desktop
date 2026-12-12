@@ -8,11 +8,13 @@ mod forms;
 mod guides;
 mod hub;
 mod input;
+mod instance;
 mod login;
 mod motion;
 mod pages;
 mod storage;
 mod style;
+mod tray;
 #[cfg(feature = "visual-tests")]
 mod visual;
 
@@ -36,41 +38,17 @@ fn main() {
         .build()
         .expect("start local IPC runtime");
     let handle = runtime.handle().clone();
-    gpui_platform::application().run(move |cx| {
-        input::bind(cx);
-        if std::env::args().any(|a| a == "--render-test") {
-            #[cfg(feature = "visual-tests")]
-            {
-                visual::render_test(handle, cx);
-                return;
-            }
-            #[cfg(not(feature = "visual-tests"))]
-            panic!("Rebuild with --features visual-tests");
-        }
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit()
-            }
-        })
-        .detach();
-        let bounds = Bounds::centered(None, size(px(1290.), px(836.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(820.), px(580.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Engram".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-            move |window, cx| {
-                cx.activate(true);
-                cx.new(|cx| Ui::new(handle, window, cx))
-            },
-        )
-        .detach_and_log_err(cx);
-    });
+    if std::env::args_os().any(|arg| arg == "--render-test") {
+        #[cfg(feature = "visual-tests")]
+        gpui_platform::application().run(move |cx| {
+            input::bind(cx);
+            visual::render_test(handle, cx);
+        });
+        #[cfg(not(feature = "visual-tests"))]
+        panic!("Rebuild with --features visual-tests");
+    } else {
+        tray::run(handle);
+    }
     runtime.shutdown_timeout(Duration::from_millis(250));
 }
 
@@ -108,6 +86,8 @@ enum Msg {
     Switch(&'static str),
     Theme,
     Motion,
+    CloseToTray,
+    RestoreGateway,
     Compose,
     PickVault,
     MoveVault,
@@ -202,6 +182,13 @@ struct Ui {
     memory_results: Option<Vec<Value>>,
     port: String,
     origin: String,
+}
+impl Drop for Ui {
+    fn drop(&mut self) {
+        if let Some(watcher) = self.watcher.take() {
+            watcher.abort();
+        }
+    }
 }
 impl Ui {
     fn initial(runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -429,6 +416,9 @@ impl Ui {
                         if action == "save" {
                             app.toast("Gateway settings saved on this computer", cx);
                         }
+                        if !value["health"].is_null() && let Some(tray) = cx.try_global::<tray::Resident>() {
+                            tray.gateway_ready();
+                        }
                         app.gateway = value;
                         if app.sheet == Some(Sheet::Pair) {
                             app.prefill_login(cx);
@@ -437,6 +427,7 @@ impl Ui {
                     Reply::Startup => app.startup = value.as_bool(),
                     Reply::Stop => {
                         app.dismiss();
+                        if cx.has_global::<tray::Resident>() { cx.quit(); }
                         app.offline = "Core stopped".into();
                         app.data = Value::Null;
                     }
@@ -512,6 +503,12 @@ impl Ui {
                     } else {
                         let _ = std::fs::remove_file(path);
                     }
+                }
+            }
+            Msg::CloseToTray | Msg::RestoreGateway => {
+                self.error.clear();
+                if let Err(error) = tray::toggle(matches!(msg, Msg::RestoreGateway), cx) {
+                    self.error = format!("Could not save background settings. {error}");
                 }
             }
             Msg::InstallCli => {

@@ -61,13 +61,21 @@ async fn main() -> Result<()> {
     if std::env::args().any(|a| a == "--login") {
         use std::os::windows::process::CommandExt;
         use std::process::{Command as Child, Stdio};
-        let mut process = Child::new(std::env::current_exe()?);
+        // Existing Windows startup entries call the old Core launcher.
+        let exe = std::env::current_exe()?;
+        let desktop = exe.with_file_name("engram-desktop.exe");
+        let mut process = if desktop.is_file() {
+            let mut app = Child::new(desktop);
+            app.arg("--background");
+            app
+        } else {
+            Child::new(exe)
+        };
         process
             .creation_flags(0x08000000)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        // The login launcher exits immediately. The independent Core owns its lock.
         drop(process.spawn()?);
         return Ok(());
     }

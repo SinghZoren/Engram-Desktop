@@ -911,6 +911,39 @@ impl Ui {
             )
             .child(self.btn(button, msg, false, cx))
     }
+    fn background_option(
+        &self,
+        title: &'static str,
+        detail: &'static str,
+        enabled: bool,
+        action: Msg,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let k = self.ink;
+        self.hit(title, action, cx)
+            .w_full()
+            .gap(px(16.))
+            .px(px(14.))
+            .py(px(12.))
+            .child(
+                col()
+                    .flex_1()
+                    .gap(px(3.))
+                    .child(strong(title, k.text, 15.))
+                    .child(label(detail, k.soft, 14.)),
+            )
+            .child(label(if enabled { "On" } else { "Off" }, k.soft, 13.))
+            .child(
+                row()
+                    .w(px(38.))
+                    .h(px(22.))
+                    .px(px(3.))
+                    .rounded_full()
+                    .bg(rgb(if enabled { k.accent } else { k.muted }))
+                    .when(enabled, |d| d.justify_end())
+                    .child(div().size(px(16.)).rounded_full().bg(rgb(k.paper))),
+            )
+    }
     fn settings(&self, cx: &Context<Self>) -> Div {
         let k = self.ink;
         let mut view = col()
@@ -985,28 +1018,52 @@ impl Ui {
                 cx,
             ))
         }
-        if self.workspace == "local"
-            && let Some(enabled) = self.startup
-        {
-            view = view.child(self.setting(
-                if cfg!(target_os = "windows") {
-                    "Start Core with Windows"
-                } else if cfg!(target_os = "macos") {
-                    "Start Core with macOS"
-                } else {
-                    "Start Core automatically"
-                },
-                "Optional. Run Core in the background when you sign in to this computer.",
-                if enabled {
-                    "Disable startup"
-                } else {
-                    "Enable startup"
-                },
-                Msg::Run(Command::Startup {
-                    enabled: Some(!enabled),
-                }),
-                cx,
-            ))
+        if self.workspace == "local" {
+            let resident = cx.try_global::<tray::Resident>();
+            let mut group = col()
+                .bg(rgb(k.side))
+                .rounded(px(16.))
+                .p(px(4.))
+                .mt(px(12.))
+                .mb(px(8.));
+            if let Some(state) = resident {
+                group = group.child(self.background_option(
+                    if cfg!(target_os = "macos") {
+                        "Keep Engram in the menu bar"
+                    } else {
+                        "Keep Engram in the system tray"
+                    },
+                    "Show the icon after you close the window. Core keeps running either way.",
+                    state.keep,
+                    Msg::CloseToTray,
+                    cx,
+                ));
+            }
+            if let Some(enabled) = self.startup {
+                group = group.child(self.background_option(
+                    if cfg!(windows) {
+                        "Start Engram with Windows"
+                    } else {
+                        "Start Engram at sign-in"
+                    },
+                    "Run quietly in the background without opening a window.",
+                    enabled,
+                    Msg::Run(Command::Startup {
+                        enabled: Some(!enabled),
+                    }),
+                    cx,
+                ));
+                if enabled && let Some(state) = resident {
+                    group = group.child(self.background_option(
+                        "Start the gateway at sign-in",
+                        "Use your saved address and port. Cloud assistants can connect when your tunnel is running.",
+                        state.restore, Msg::RestoreGateway,cx
+                    ));
+                }
+            }
+            if resident.is_some() || self.startup.is_some() {
+                view = view.child(section("Background", k)).child(group);
+            }
         }
         view = view
             .child(self.setting(

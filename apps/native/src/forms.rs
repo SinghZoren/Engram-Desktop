@@ -1339,7 +1339,7 @@ impl Ui {
  Task=>self.task_view(false,cx),
  Review=>self.review(cx),
  MoveVault=>self.confirm_vault(cx),
- Shutdown=>v.child(label("Stopping Core interrupts running tasks and the managed gateway. Scheduled work resumes when Core restarts.",k.soft,15.)).child(row().child(self.btn("Stop Core",Msg::Run(Command::Shutdown),true,cx))),
+ Shutdown=>v.child(label("This quits Engram, stops the managed gateway and interrupts running tasks. Scheduled work resumes when Core restarts.",k.soft,15.)).child(row().child(self.btn("Stop Core",Msg::Run(Command::Shutdown),true,cx))),
  }
     }
     fn sheet_action(&self, sheet: Sheet) -> Option<&'static str> {

@@ -216,7 +216,12 @@ impl Gateway {
                 "Cannot read gateway settings. Save the correct port and HTTPS origin again.",
             )?,
         };
-        let port = if action == "detect" {
+        let port = if action == "resume" {
+            saved
+                .as_ref()
+                .context("Save your gateway settings in Connections first.")?
+                .port
+        } else if action == "detect" {
             std::env::var("ENGRAM_GATEWAY_PORT")
                 .ok()
                 .and_then(|s| s.parse::<u16>().ok())
@@ -236,7 +241,8 @@ impl Gateway {
                     .context("Manage this gateway with its original service manager")?;
                 child.kill().await?;
             }
-            "start" => {
+            "resume" if guard.is_some() => {}
+            "start" | "resume" => {
                 ensure!(
                     guard.is_none(),
                     "Stop the managed gateway before restarting it"
@@ -283,7 +289,9 @@ impl Gateway {
                     ready && child.try_wait()?.is_none(),
                     "Gateway failed to start. Check the port and HTTPS settings."
                 );
-                settings.save(&profile)?;
+                if action == "start" {
+                    settings.save(&profile)?;
+                }
                 *guard = Some((port, child));
             }
             _ => bail!("Unknown gateway action"),
