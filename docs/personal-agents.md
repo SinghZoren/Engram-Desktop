@@ -56,7 +56,7 @@ Wait for **Both calls verified**. Engram checks for two successful calls by that
 
 ### Sign in and verify the Dot
 
-**Using the built-in setup?** Follow [ChatGPT in Keycloak](authentication.md#chatgpt) for the exact callback, client ID and link steps.
+**Using the built-in setup?** In **Advanced OAuth settings → Registration method**, choose **User-Defined OAuth Client**. Copy **Callback URL** to **Keycloak → Clients → engram-chatgpt → Settings → Valid redirect URIs** and save. [See the field-by-field guide and fix rejected settings](authentication.md#chatgpt).
 
 1. Select **OAuth**. Under **Advanced OAuth settings**, review the discovered issuer and select the client setup your authorization server supports. OpenAI documents client ID metadata documents, dynamic registration and predefined clients. Use the exact redirect URI from ChatGPT’s MCP management page, which can vary by client. Request the `engram` scope and check refresh support if sessions expire. See [OpenAI’s OAuth requirements](https://developers.openai.com/plugins/build/auth).
 2. When the issuer assigns a client ID, enter it in Engram along with the issuer URL and your provider user ID. Review access and choose **Link identity**. The desktop only offers linking for a hosted Dot when the detected gateway reports OAuth enabled. If registration happens on first connection, retry after linking.

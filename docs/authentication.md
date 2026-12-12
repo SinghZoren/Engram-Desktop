@@ -102,9 +102,26 @@ Start with the assistant you actually need. The instructions below use **pre-reg
 ### ChatGPT
 
 1. **ChatGPT web → Plugins → + → Add custom MCP server**. Name it **Engram**. Choose **Server URL** and enter `https://engram.example.com/mcp` for Cloudflare Tunnel, ngrok or your own domain. **Tunnel** takes an [OpenAI Secure MCP Tunnel](personal-agents.md#openai-secure-mcp-tunnel) ID. [ChatGPT’s server options](https://developers.openai.com/api/docs/guides/custom-mcp-server) require **OAuth** for this protected gateway.
-2. Choose **OAuth → Advanced OAuth settings**. Check that the issuer matches your Keycloak realm. Use a predefined client if available. Locate the **redirect URI** on ChatGPT’s MCP management page. That is where the browser returns after sign-in. [OpenAI uses different callbacks](https://developers.openai.com/plugins/build/auth) depending on the connection, so use the exact address shown. If you need to save the server to see it, finish registration before retrying sign-in.
-3. [Register and link](#register-and-link) `engram-chatgpt` with that redirect URI. In ChatGPT’s secure client fields, use `engram-chatgpt` and its own secret if required. Request the `engram` scope. If your workspace offers only automatic registration, use the assigned ID in Engram.
-4. Review permissions, finish creating the plugin and install it. Sign in with the regular Keycloak account. Select Engram with `@` and [verify access in the intended Dot](personal-agents.md#sign-in-and-verify-the-dot).
+2. **In ChatGPT**, select **OAuth → Advanced OAuth settings → Client registration → Registration method → User-Defined OAuth Client**. Click the copy icon beside **Callback URL**. The field may only show part of it. Leave this form open.
+3. **In Keycloak**, select your realm and go to **Clients → engram-chatgpt**. If missing, create an **OpenID Connect** client with this name. Enable **Client authentication** and **Standard flow**. Under **Settings → Access settings → Valid redirect URIs**, add the copied Callback URL as its own entry and click **Save**. Under **Advanced** set PKCE to **S256**. Under **Client scopes**, add `engram` as **Default**.
+4. **In Engram → Agents → ChatGPT Dot**, [link your regular Keycloak user](#register-and-link) to the client ID `engram-chatgpt`. Keep an existing link if the IDs match. The client represents the app. Your regular user is the person who signs in.
+5. **Back in ChatGPT**, use the fields below, review access and choose **Create as a plugin**. Install it and sign in as the linked user when prompted. Select Engram with `@` and [verify access in the intended Dot](personal-agents.md#sign-in-and-verify-the-dot).
+
+| In ChatGPT | What to enter |
+| --- | --- |
+| OAuth client ID | `engram-chatgpt` or the exact client ID you linked in Engram |
+| OAuth client secret | The **Client secret** value under **Keycloak → Clients → engram-chatgpt → Credentials**. The `engram-gateway` secret stays in Engram. |
+| Token endpoint auth method | Leave `client_secret_post` selected if your issuer supports it. |
+| Default scopes | Keep `engram` checked. Leave **Base scopes** blank for this setup. |
+| OAuth endpoints and OpenID Connect | Keep the discovered values if they match your realm and resource. **Resource** must match the public URL including `/mcp`. |
+
+#### ChatGPT connection errors
+
+**Keycloak says “Invalid parameter: redirect_uri”.** Copy **Callback URL** from the current ChatGPT connection again. In the same realm, open **Clients → engram-chatgpt → Settings → Access settings → Valid redirect URIs**. Add the full value and save. Start **Connect** again in ChatGPT. Leave **Web origins**, the gateway client and Cloudflare alone. [Keycloak matches the address exactly](https://www.keycloak.org/docs/latest/server_admin/), including case and trailing slashes. Use no wildcard. [OpenAI may issue a different callback per connection](https://developers.openai.com/plugins/build/auth).
+
+**ChatGPT says “Some app settings were rejected”.** Check **Registration method** first. [Dynamic Client Registration (DCR)](https://developers.openai.com/api/docs/guides/custom-mcp-server) requests a new ID and won’t reuse `engram-chatgpt`. A discovered Registration URL does not guarantee [Keycloak permits automatic registration](https://www.keycloak.org/securing-apps/client-registration). Keep anonymous registration restricted. The CIMD warning does not block **User-Defined OAuth Client**.
+
+If the error persists with your own client selected, try once without a custom icon. Check **Keycloak → Events** for an error at the same time if event logging is enabled. Share only the error name and which screen it appeared on. Never send a secret, token or sign-in URL.
 
 ### Claude
 
@@ -151,7 +168,7 @@ Choose **Streamable HTTP**, your public MCP endpoint and **OAuth**. For manual r
 | OAuth off | Save the public origin and sign-in settings. Restart the gateway. Linking an identity alone cannot turn OAuth on. |
 | Could not load the gateway secret | Unlock the same OS account’s credential store. Open **Manage OAuth** and save the gateway secret again. |
 | Discovery gives 404 | Check step 4 on the public host. Use the exact discovery path including the final `/mcp`. |
-| Invalid redirect URI | Copy the exact callback from the assistant’s configuration into its Keycloak client. Include the path and any trailing slash. |
+| Invalid redirect URI | [Fix the ChatGPT callback](#chatgpt-connection-errors) or copy the exact callback from the assistant’s configuration into its Keycloak client. |
 | Signed in but getting 401 | Verify the linked user and assistant ID, the `engram` client scope and both audience mappers. Confirm the gateway has its own secret. [Token checks](gateway.md#hosted-or-proxied-https) |
 | Need to switch realms | **Connections → Manage OAuth → Remove settings**, confirm, then restart the gateway. This removes the local gateway credential. Revoke old grants at the sign-in service separately. |
 

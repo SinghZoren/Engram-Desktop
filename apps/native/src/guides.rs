@@ -21,14 +21,18 @@ fn assistant_steps(p: &catalog::Platform, oauth: bool, key_header: bool) -> Vec<
     if oauth {
         steps.push(("Set up browser sign-in once", "Open More → Connections → Set up OAuth. Complete the five steps and start the gateway. If you already see OAuth enabled, reuse that sign-in service."));
         steps.push(match p.id {
-            "dots" => ("Find ChatGPT’s callback", "In ChatGPT web → Plugins → + → Add custom MCP server, choose OAuth. In Advanced OAuth settings, use a predefined client if available. Copy the exact redirect URI from ChatGPT’s server management page. It can vary by client."),
+            "dots" => ("ChatGPT · Copy the Callback URL", "Open Advanced OAuth settings → Registration method → User-Defined OAuth Client. Click the copy icon beside Callback URL. The visible text can be cut off. Leave this form open."),
             "duet" => ("Register Claude’s callback", "For a pre-registered Claude connector use https://claude.ai/api/mcp/auth_callback as the redirect URI. If Claude shows a different callback for your connector, follow its current instructions."),
             "grok" => ("Check Grok Bot registration", "In Grok Bot → Connect apps → Add a custom connector, check OAuth settings for a callback URL and client fields. Use only a URL Grok provides. If unavailable, use supported automatic registration or a private header instead."),
             "muse" => ("Check Muse’s secure form", "Ask Muse for the OAuth callback URL and a secure client setup link for your MCP server. If neither registration nor a secure form is offered, keep your existing key. Never send credentials in chat."),
             _ => ("Check your client", "Find your MCP client’s redirect URI and registration method in its OAuth settings or documentation. For a local public client use authorization code with PKCE, without a client secret."),
         });
         steps.extend([
-            ("Create the assistant client", "In Keycloak → Clients → Create client choose OpenID Connect. Use the ID shown below the guide. Enable Standard flow and PKCE S256. Turn on Client authentication for a confidential client. Under Valid redirect URIs paste the exact callback. For automatic registration use the assigned client instead."),
+            if p.id == "dots" {
+                ("Keycloak · Allow ChatGPT to return", "Open your realm → Clients → engram-chatgpt. Create it as an OpenID Connect client if missing. Enable Client authentication and Standard flow. Under Settings → Access settings → Valid redirect URIs, add the copied Callback URL exactly and save. Set PKCE to S256 under Advanced.")
+            } else {
+                ("Create the assistant client", "In Keycloak → Clients → Create client choose OpenID Connect. Use the ID shown below the guide. Enable Standard flow and PKCE S256. Turn on Client authentication for a confidential client. Under Valid redirect URIs paste the exact callback. For automatic registration use the assigned client instead.")
+            },
             ("Give that client access", "In Keycloak → Clients → this client → Client scopes → Add client scope, add engram as Default. If the assistant asks for a secret, use only this client’s Credentials tab and its secure OAuth form. Keep the gateway secret in Engram."),
             ("Link one identity", "In Engram check the issuer and assistant client ID. Enter your Keycloak user ID from Users → your user → Details. Review permissions and choose Link identity. If you use another sign-in service, use the exact issuer, sub and client_id it issues."),
         ]);
@@ -37,8 +41,8 @@ fn assistant_steps(p: &catalog::Platform, oauth: bool, key_header: bool) -> Vec<
     }
     match p.id {
         "dots" => {
-            steps.push(("Return to ChatGPT", "Check that discovery shows your sign-in service. Request the engram scope. Enter only ChatGPT’s registered client details in its secure fields. Sign in as the user you linked. If registration happened during your first attempt, retry now."));
-            steps.push(("Install and enable", "Review access, choose Create as a plugin and install it. Select Engram with @ in a new conversation and check access inside the intended Dot."));
+            steps.push(("ChatGPT · Enter the client details", "OAuth client ID is the ID you linked here, usually engram-chatgpt. Copy its Credentials → Client secret into OAuth client secret in ChatGPT only. Never use the engram-gateway secret. Keep engram checked under Default scopes."));
+            steps.push(("Create and install", "Review access, choose Create as a plugin and install it. Sign in with your regular Keycloak user. If you see Invalid parameter: redirect_uri, copy Callback URL into Valid redirect URIs again, save and retry Connect. Select Engram with @ in the intended Dot."));
         }
         "duet" => {
             steps.push(("Add the web connector", "Open Claude’s Connectors directory → Add → Add custom connector. Choose Web if prompted. Enter Engram and the endpoint, then Continue. A saved connector needs to be removed and added again to change credentials."));
@@ -161,8 +165,9 @@ impl Ui {
         }
         view.child(col().gap(px(10.)).p(px(16.)).rounded(px(16.)).bg(rgb(k.side))
             .child(strong(if enabled {"Authentication · OAuth"} else {"Set up OAuth before connecting"}, k.text, 15.))
-            .child(label(if enabled {"Open the guide below to register ChatGPT with your sign-in service. Then link your user ID here."} else {"Use Set up OAuth once for the gateway. ChatGPT needs browser sign-in to list Engram’s tools. Its web form has no fixed key field."}, k.soft, 14.))
+            .child(label(if enabled {"For engram-chatgpt, choose User-Defined OAuth Client in ChatGPT. DCR requests a new client. Copy ChatGPT’s Callback URL to the client’s Valid redirect URIs in Keycloak before connecting."} else {"Use Set up OAuth once for the gateway. ChatGPT needs browser sign-in to list Engram’s tools. Its web form has no fixed key field."}, k.soft, 14.))
             .child(self.walkthrough(if tunnel {"OpenAI Tunnel guide"} else {"Server URL guide"}, &steps, p.guide, cx))
+            .when(enabled, |d| d.child(row().child(self.btn("Registration help", Msg::Guide("authentication.md#chatgpt"), false, cx))))
             .child(row().flex_wrap().gap(px(8.))
                 .child(self.btn(if enabled {"Manage OAuth"} else {"Set up OAuth"}, open(Sheet::Login,""), false, cx))
                 .when(!enabled, |d| d.child(self.btn("Connections", Msg::Go(Page::Gateway), false, cx)))))
@@ -316,6 +321,17 @@ mod tests {
             assert_ne!(keys, oauth);
         }
         let claude = platform("duet");
+        let chatgpt = assistant_steps(platform("dots"), true, false);
+        let step = |text: &str| {
+            chatgpt
+                .iter()
+                .position(|(_, body)| body.contains(text))
+                .unwrap()
+        };
+        assert!(step("User-Defined OAuth Client") < step("Valid redirect URIs"));
+        assert!(step("Valid redirect URIs") < step("Link identity"));
+        assert!(step("Link identity") < step("Never use the engram-gateway secret"));
+        assert!(step("Never use the engram-gateway secret") < step("Create as a plugin"));
         assert!(
             assistant_steps(claude, false, true)
                 .iter()
