@@ -1,29 +1,49 @@
+mod shell;
+
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
 use engram_protocol::{self as ipc, Command, Role};
 #[derive(Parser)]
-#[command(version, about = "Local control of ENGRAM Core")]
+#[command(
+    name = "engram",
+    bin_name = "engram",
+    version,
+    about = "Search your vault and work with connected assistants",
+    after_help = "Run engram to open the interactive shell. Use /help inside it.\n\nExamples\n  engram\n  engram memory search captions\n  engram personal inbox\n  engram --workspace demo shell"
+)]
 struct Args {
-    #[arg(long, global = true, default_value = "local")]
+    /// Select your personal vault or the separate demo workspace.
+    #[arg(long, global = true, default_value = "local",value_parser=["local","demo"])]
     workspace: String,
     #[command(subcommand)]
-    command: Action,
+    command: Option<Action>,
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Open an interactive prompt with history and tab completion.
+    Shell,
+    /// Show the running Core version and uptime.
     Status,
+    /// Initialize the offline sample workspace.
     Demo,
+    /// Start, inspect or stop the local service.
     #[command(subcommand)]
     Daemon(Daemon),
+    /// List and manage workers.
     #[command(subcommand)]
     Agents(Agents),
+    /// Assign work and inspect results.
     #[command(subcommand)]
     Tasks(Tasks),
+    /// Search or save notes in the vault.
     #[command(subcommand)]
     Memory(Memory),
+    /// Pair assistants, manage MCP and send messages.
     #[command(subcommand)]
     Personal(Personal),
+    /// List pending and resolved reviews.
     Approvals,
+    /// Approve or reject a request by ID.
     Decide {
         id: String,
         #[arg(long)]
@@ -140,7 +160,8 @@ async fn main() -> Result<()> {
     let args = Args::parse();
     let dir = ipc::data_dir()?;
     let mut ws = args.workspace;
-    let cmd = match args.command {
+    let cmd = match args.command.unwrap_or(Action::Shell) {
+        Action::Shell => return shell::run(&dir, &ws).await,
         Action::Status | Action::Daemon(Daemon::Status) => Command::Status,
         Action::Daemon(Daemon::Stop) => Command::Shutdown,
         Action::Daemon(Daemon::Start { mcp }) => {

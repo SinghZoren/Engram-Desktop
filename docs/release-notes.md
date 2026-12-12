@@ -4,7 +4,7 @@ Engram gives your assistants a shared vault on your computer. Connect them over 
 
 1. Download the archive for your system. Choose **macOS arm64** for Apple silicon or **macOS x64** for Intel.
 2. Extract the whole archive to a private folder you plan to keep. Launch **engram-desktop.exe** on Windows, **Engram.app** on macOS or **engram-desktop** on Linux.
-3. Choose **Try demo** to explore offline. Open **Settings → Vault location** to move the database to another local drive. **Settings → Install CLI** enables the bundled terminal command.
+3. Choose **Try demo** to explore offline. Open **Settings → Vault location** to move the database to another local drive. Choose **Settings → Install CLI**, open a fresh terminal and run `engram` for interactive search, notes, assistant messages and approvals.
 
 ### Connecting assistants
 

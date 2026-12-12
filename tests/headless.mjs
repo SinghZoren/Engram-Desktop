@@ -157,6 +157,23 @@ try {
   assert.equal(cli("memory", "search", "After").length, 1);
   assert.equal(cli("tasks", "get", id).task.status, "completed");
   assert.equal(cli("memory", "search", "Hidden").length, 1);
+  const pending = cli("approvals").find((a) => a.status === "pending");
+  const sessionOutput = execFileSync(exe("engram"), [], {
+    env, encoding: "utf8", timeout: 12000,
+    input: [
+      "/save Pinecone spec", "/private Pinecone secret", "Pinecone",
+      "/agents", "@Research", "/ask Summarize the project", "/tasks",
+      "/connect Unattended", "/review", "/approve " + pending.id, "/exit",
+    ].join("\n") + "\n",
+  });
+  assert.match(sessionOutput, /Private +Pinecone secret/);
+  assert.match(sessionOutput, /Shared +Pinecone spec/);
+  assert.match(sessionOutput, /Task queued/);
+  assert.match(sessionOutput, /Summarize the project/);
+  assert.match(sessionOutput, /requires a private terminal/);
+  assert.match(sessionOutput, /needs an interactive terminal/);
+  assert.equal(cli("approvals").find((a) => a.id === pending.id).status, "pending");
+  assert.equal(cli("agents", "list").length, 2);
   cli("daemon", "stop");
   console.log(
     "Headless integration passed · CLI, authenticated IPC, single writer, all nine MCP tools, handoff, vault move, missing drive, restart",

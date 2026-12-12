@@ -84,5 +84,16 @@ jobs:
           archives=(Engram-Windows-x64.zip Engram-Linux-x64.tar.gz Engram-macOS-arm64.tar.gz Engram-macOS-x64.tar.gz)
           for f in "${archives[@]}"; do test -s "$f"; done
           sha256sum "${archives[@]}" > SHA256SUMS
-          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
-            --title "Engram $tag" --notes-file ../docs/release-notes.md "${archives[@]}" SHA256SUMS
+          # A second run can refresh a preview, but must never replace a published build.
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -s 'add')
+          matches=$(jq --arg tag "$tag" '[.[] | select(.tag_name == $tag)]' <<< "$releases")
+          if [[ "$matches" == '[]' ]]; then
+            gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
+              --title "Engram $tag" --notes-file ../docs/release-notes.md "${archives[@]}" SHA256SUMS
+          else
+            jq -e 'length == 1 and .[0].draft and .[0].prerelease' <<< "$matches" >/dev/null
+            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+            gh release upload "$tag" --clobber "${archives[@]}" SHA256SUMS
+            gh release edit "$tag" --draft --prerelease --target "$GITHUB_SHA" \
+              --notes-file ../docs/release-notes.md
+          fi

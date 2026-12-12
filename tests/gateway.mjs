@@ -362,9 +362,21 @@ try {
     "Lease and message recovered after restart. Results, acknowledgments, handoff, review and shared memory passed.",
   );
   const ownerNote = "Please check the captions on the preview before sharing it.";
-  cli("personal", "send", b.id, ownerNote);
+  const transcript = execFileSync(exe("engram"), ["shell"], {
+    env, encoding: "utf8", timeout: 12000,
+    input: `@Muse\n/send ${ownerNote}\n/inbox\n/exit\n`,
+  });
+  assert.match(transcript, /Note queued/);
+  assert(transcript.includes(ownerNote));
   assert.equal((await second.call("inbox.list"))[0].content, ownerNote);
   assert(!(await first.call("inbox.list")).some((item) => item.content === ownerNote));
+  if (renderTest) {
+    for (const [name, platform] of [["ChatGPT", "dots"], ["Grok", "grok"]]) {
+      const assistant = client(pair(name, platform, "inbox,search,messages,propose"));
+      await assistant.connect();
+      await assistant.call("memory.search", { query: "preview" });
+    }
+  }
   if (walkthrough || process.argv.includes("--show"))
     await inspectDesktop("Inspect the completed handoff and inbox.");
   pipe = spawn(exe("engram-gateway"), ["--stdio"], {

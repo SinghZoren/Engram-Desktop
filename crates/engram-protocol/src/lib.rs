@@ -385,6 +385,42 @@ pub async fn call(dir: &Path, role: Role, workspace: &str, command: Command) -> 
     .await
     .context("Core request timed out")?
 }
+/// The interactive CLI and desktop share the same local startup path.
+pub async fn ensure_core(dir: &Path) -> Result<()> {
+    use std::process::{Command as Process, Stdio};
+    if call(dir, Role::Owner, "local", Command::Status)
+        .await
+        .is_ok()
+    {
+        return Ok(());
+    }
+    vault_dir(dir)?;
+    let mut process = Process::new(daemon_path()?);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        process.creation_flags(0x08000000);
+    }
+    let mut child = process
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    for _ in 0..80 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if call(dir, Role::Owner, "local", Command::Status)
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("Core could not start. Keep engram-daemon beside the other Engram executables.")
+}
+
 pub fn digest(value: &str) -> String {
     use sha2::Digest;
     format!("{:x}", Sha256::digest(value.as_bytes()))
