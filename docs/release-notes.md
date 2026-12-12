@@ -8,7 +8,7 @@ Engram gives your assistants a shared vault on your computer. Connect them over 
 
 ### Connecting assistants
 
-Choose an assistant on the hub and review its permissions. Cloud assistants need a reachable HTTPS MCP gateway. For Muse, use **Copy setup request** with your configured HTTPS endpoint, then put the credential in the secure connection form. Keep secrets out of chat.
+Open **More → Connections** for [Cloudflare Tunnel, ngrok or custom domain setup](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/custom-domain.md). Copy the local Service URL into your tunnel. Set your public HTTPS origin in Engram, then give the assistant the endpoint ending in `/mcp`. Review permissions and enter credentials only in a secure form.
 
 This developer preview has no publisher signature or Apple notarization. Check the archive against **SHA256SUMS**. Stop Core from Settings before replacing an older build. The integration tests use simulated clients. Provider accounts and remote OAuth still need live testing.
 

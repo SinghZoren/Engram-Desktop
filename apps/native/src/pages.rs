@@ -164,7 +164,7 @@ impl Ui {
                 .child(icon("arrow-up-right", 14., k.accent)),
         )
     }
-    fn tabs(&self, options: &[&'static str], cx: &Context<Self>) -> Div {
+    pub(super) fn tabs(&self, options: &[&'static str], cx: &Context<Self>) -> Div {
         let k = self.ink;
         let mut tabs = row().flex_wrap().gap(px(4.)).py(px(6.));
         for &tab in options {
@@ -1087,7 +1087,7 @@ impl Render for Ui {
             Page::Rules => self.rules(cx),
             Page::Workers => self.workers(cx),
             Page::Settings => self.settings(cx),
-            Page::Gateway => self.gateway_view(cx),
+            Page::Gateway => self.gateway_view(wide, cx),
         };
         let home = self.page == Page::Hub;
         let content = col()

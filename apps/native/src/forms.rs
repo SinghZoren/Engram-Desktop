@@ -19,7 +19,7 @@ impl Ui {
                 cx,
             )
         });
-        if key == "query" {
+        if matches!(key, "query" | "port" | "origin") {
             cx.observe(&input, |_, _, cx| cx.notify()).detach();
         }
         self.form.fields.insert(key, input);
@@ -31,20 +31,26 @@ impl Ui {
         let port = self.port.clone();
         let origin = self.origin.clone();
         self.field("port", &port, "42731", cx);
-        self.field("origin", &origin, "Optional HTTPS origin", cx);
+        self.field("origin", &origin, "https://engram.example.com", cx);
     }
     pub(super) fn bridge(&mut self, action: &str, cx: &mut Context<Self>) {
-        let port = if self.page == Page::Gateway && self.sheet.is_none() {
+        let port = if self.page == Page::Gateway && self.sheet.is_none() && action != "stop" {
             self.form.get("port", cx)
         } else {
             self.port.clone()
         };
-        let Ok(port) = port.parse::<u16>() else {
+        let Some(port) = connections::valid_port(&port) else {
             self.error = "Enter a port from 1024 to 65535.".into();
             return;
         };
-        if action == "start" {
-            self.origin = self.form.get("origin", cx)
+        if self.page == Page::Gateway && self.sheet.is_none() && action != "detect" {
+            self.origin = self.form.get("origin", cx);
+            if action == "start" && self.origin.trim_end_matches('/').ends_with("/mcp") {
+                self.error =
+                    "Remove /mcp from the public origin. Engram adds it to the assistant URL."
+                        .into();
+                return;
+            }
         }
         self.call(
             Command::BridgeConfig {
@@ -56,7 +62,9 @@ impl Ui {
                     String::new()
                 },
             },
-            Reply::Gateway,
+            Reply::Gateway {
+                detect: action == "detect",
+            },
             cx,
         )
     }
@@ -364,7 +372,7 @@ fn choices(items: &[(&str, &str)]) -> Options {
 }
 
 impl Ui {
-    fn input(&self, key: &'static str, title: &str, cx: &Context<Self>) -> Div {
+    pub(super) fn input(&self, key: &'static str, title: &str, cx: &Context<Self>) -> Div {
         let k = self.ink;
         let Some(field) = self.form.fields.get(key) else {
             return div();
@@ -455,7 +463,7 @@ impl Ui {
             )
             .child(label(title.to_owned(), k.text, 14.).flex_1())
     }
-    fn endpoint(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn endpoint(&self, cx: &Context<Self>) -> Div {
         let k = self.ink;
         let health = &self.gateway["health"];
         let endpoint = string(health, "endpoint");
@@ -480,41 +488,6 @@ impl Ui {
                 k.muted,
                 13.,
             ))
-    }
-    pub(super) fn gateway_view(&self, cx: &Context<Self>) -> Div {
-        let k = self.ink;
-        if self.workspace == "demo" {
-            return col()
-                .child(blank(
-                    "Connections are off in Demo",
-                    "Switch to your personal workspace to manage the gateway.",
-                    k,
-                ))
-                .child(row().justify_center().child(self.btn(
-                    "Return to Personal",
-                    Msg::Switch("local"),
-                    true,
-                    cx,
-                )));
-        }
-        let live = !self.gateway["health"].is_null();
-        let managed = self.gateway["managed"] == true;
-        let mut actions =
-            row()
-                .gap(px(10.))
-                .child(self.btn("Check status", Msg::Bridge("status"), false, cx));
-        if managed {
-            actions = actions.child(self.btn("Stop gateway", Msg::Bridge("stop"), false, cx))
-        } else if !live {
-            actions = actions.child(self.btn("Start gateway", Msg::Bridge("start"), true, cx))
-        }
-        col().child(self.heading("Connections","Manage the local MCP gateway for personal agents.",None,cx))
- .child(col().max_w(px(665.)).gap(px(20.))
- .child(row().justify_between().child(strong(if managed{"Managed by Core"}else if live{"Externally managed"}else{"Local gateway"},k.text,17.)).child(status(if self.busy{"Checking…"}else if live{"Reachable"}else{"Offline"},k)))
- .child(rule(k)).when(live,|d|d.child(self.endpoint(cx)))
- .child(row().gap(px(14.)).child(div().w(px(120.)).child(self.input("port","Loopback port",cx))).child(div().flex_1().child(self.input("origin","Public origin for the next start",cx))))
- .child(label("Engram listens on 127.0.0.1. A remote assistant needs an HTTPS proxy you control. Setting an origin here does not publish a tunnel.",k.soft,14.).line_height(px(22.)))
- .child(actions).child(self.setting("Agents","Pair assistants and verify access to their inbox.","Manage agents",Msg::Go(Page::Agents),cx)))
     }
     fn pairing(&self, cx: &Context<Self>) -> Div {
         let f = &self.form;

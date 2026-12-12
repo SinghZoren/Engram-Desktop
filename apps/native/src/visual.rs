@@ -98,8 +98,30 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                 show(Page::Workers, Some((Sheet::Local, "ollama")), cx);
                 render("local-worker", cx);
                 show(Page::Gateway, None, cx);
-                handle.update(cx, |ui, _, cx| ui.gateway_form(cx)).unwrap();
+                handle
+                    .update(cx, |ui, _, cx| {
+                        ui.filter = connections::METHODS[0];
+                        ui.gateway_form(cx);
+                    })
+                    .unwrap();
                 render("gateway", cx);
+                handle
+                    .update(cx, |ui, w, cx| {
+                        ui.dispatch(Msg::Filter("ngrok"), w, cx);
+                        ui.field("origin", "https://sample.ngrok-free.app", "", cx);
+                        ui.field("port", "51002", "", cx);
+                        ui.ink = Ink::new(false);
+                    })
+                    .unwrap();
+                render("gateway-ngrok", cx);
+                handle
+                    .update(cx, |ui, w, cx| {
+                        ui.dispatch(Msg::Filter("Custom domain"), w, cx);
+                        ui.gateway_form(cx);
+                        ui.ink = Ink::new(true);
+                    })
+                    .unwrap();
+                render("gateway-domain", cx);
                 show(Page::Agents, Some((Sheet::Pair, "muse")), cx);
                 render("muse", cx);
             } else if tasks.len() == 1 {

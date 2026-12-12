@@ -3,6 +3,7 @@
 mod catalog;
 mod cli;
 mod client;
+mod connections;
 mod forms;
 mod hub;
 mod input;
@@ -115,6 +116,7 @@ enum Msg {
     Expand(&'static str),
     Toggle(&'static str),
     Copy(String),
+    ConnectionGuide,
     Probe,
     Models,
     Bridge(&'static str),
@@ -132,7 +134,7 @@ enum Reply {
     Models,
     History,
     Details,
-    Gateway,
+    Gateway { detect: bool },
     Startup,
     Stop,
     Search,
@@ -343,7 +345,7 @@ impl Ui {
                     return;
                 }
                 if form_epoch != app.form_epoch
-                    && !matches!(reply, Reply::Startup | Reply::Gateway | Reply::Stop)
+                    && !matches!(reply, Reply::Startup | Reply::Gateway { .. } | Reply::Stop)
                 {
                     return;
                 }
@@ -392,12 +394,21 @@ impl Ui {
                         app.form.extra = value;
                     }
                     Reply::History | Reply::Details => app.form.extra = value,
-                    Reply::Gateway => {
+                    Reply::Gateway { detect } => {
                         if let Some(port) = value["port"].as_u64() {
                             app.port = port.to_string();
                         }
+                        if detect
+                            && app.origin.is_empty()
+                            && let Some(endpoint) = value["health"]["endpoint"].as_str()
+                            && endpoint.starts_with("https://")
+                            && let Some(origin) = endpoint.strip_suffix("/mcp")
+                        {
+                            app.origin = origin.to_owned();
+                        }
                         app.gateway = value;
-                        if app.page == Page::Gateway && app.sheet.is_none() {
+                        // Keep the next port and origin editable across status checks and stops.
+                        if detect && app.page == Page::Gateway && app.sheet.is_none() {
                             app.gateway_form(cx)
                         }
                     }
@@ -422,7 +433,11 @@ impl Ui {
         self.dismiss();
         self.page = page;
         self.hover = Default::default();
-        self.filter = if page == Page::Inbox { "Notes" } else { "All" };
+        self.filter = match page {
+            Page::Inbox => "Notes",
+            Page::Gateway => connections::METHODS[0],
+            _ => "All",
+        };
         self.agent_filter.clear();
         self.memory_results = None;
         if page == Page::Settings {
@@ -539,6 +554,9 @@ impl Ui {
                 cx.write_to_clipboard(ClipboardItem::new_string(value));
                 self.toast("Copied to clipboard", cx)
             }
+            Msg::ConnectionGuide => cx.open_url(
+                "https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/custom-domain.md",
+            ),
             Msg::Save => {
                 if let Err(e) = self.submit(cx) {
                     self.error = e.to_string()
