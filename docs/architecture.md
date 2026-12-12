@@ -3,7 +3,7 @@
 ENGRAM has a single data owner per user directory. Processes are peers of the same local daemon.
 
 ```text
-React → Tauri ─────┐
+GPUI desktop ──────┐
 engram CLI ────────┼─ authenticated IPC v1 → engram-daemon → engram-core → SQLite WAL
 MCP client → stdio → engram-mcp ─────┘                           │
                                                         worker adapters
@@ -14,7 +14,7 @@ MCP client → stdio → engram-mcp ─────┘                          
 - **engram-protocol** defines the tagged commands, wire version, request framing, owner, gateway and legacy bridge credentials, endpoint discovery, and TypeScript command generator.
 - **engram-daemon** locks the data directory, applies embedded migrations before publishing a session, runs Tokio with two runtime threads and accepts up to 48 concurrent local connections. It owns no WebView.
 - **engram-core** consolidates the permission boundary, SQLx transactions, memory service, adapters, scheduler, approval policy, demo import and startup control. One SQLite connection serializes writes. Foreign keys, STRICT tables, WAL and a five-second busy timeout are enabled. Network invocation runs outside database transactions.
-- **engram-cli** and the **Tauri host** use the owner protocol. The React UI has two named Tauri capabilities for connecting and starting the fixed sibling daemon. It receives no general filesystem or shell access.
+- **engram-cli** and **engram-desktop** use the owner protocol. The GPUI app runs IPC on a Tokio runtime. It loads a snapshot, waits for changes with `Watch`, and discards late replies after switching workspaces. Application data stays in Core. The desktop stores a small `desktop-dark` preference in the data directory. The alternate Tauri shell uses the same protocol.
 - **engram-mcp** uses the official Rust SDK and the lower-privilege bridge session. It cannot escalate via tool parameters. See [the tool matrix](mcp.md).
 - **engram-gateway** uses Axum and the official MCP SDK for the scoped [Streamable HTTP and stdio interface](gateway.md). A separate local session allows only gateway operations. SQLite binds a proof to one live connection. Tool requests never select a workspace. The owner can manage a sibling gateway process or use a standalone service. A TLS proxy can expose the tool interface. There is no HTTP management listener.
 

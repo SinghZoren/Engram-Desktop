@@ -10,11 +10,11 @@ No system service is required. Closing a window leaves Core running. **Settings 
 
 | Platform | Desktop prerequisites |
 | --- | --- |
-| Windows x64 | Visual Studio C++ Build Tools with MSVC and a Windows SDK, WebView2 Runtime and Rust's MSVC target |
-| macOS | Xcode command line tools, WebKit and the native Rust toolchain. Intel builds can be cross-compiled with the x86_64-apple-darwin target. |
-| Ubuntu 24.04 | build-essential, pkg-config, libdbus-1-dev, libwebkit2gtk-4.1-dev, libssl-dev, libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev. Unlock a Secret Service keyring for paid providers. |
+| Windows x64 | Visual Studio C++ Build Tools with MSVC and a Windows SDK, Rust’s MSVC target and a DirectX 11 graphics driver |
+| macOS | Xcode command line tools, Metal and the native Rust toolchain. Intel builds can be cross-compiled with the x86_64-apple-darwin target. |
+| Ubuntu 24.04 | Install the packages in the [Linux CI setup](../.github/workflows/ci.yml), plus a working Vulkan driver, X11 or Wayland, and DejaVu fonts. Unlock a Secret Service keyring for paid providers. |
 
-See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Install Rust through rustup. Use Node 24 and pnpm 10.28.2 to install and build the UI. Neither is needed to run compiled binaries. Use the root README for start commands.
+Install [rustup](https://rustup.rs/) and let the repository select Rust 1.100.1. Run `cargo build --locked --release` from the repository root. [GPUI](https://gpui.rs/) renders the desktop directly. The default build requires neither Node nor a WebView.
 
 ## Storage
 
@@ -24,6 +24,6 @@ Use **Stop Core** before offline backups. Copy the database together with any WA
 
 ## Optional launch at login
 
-**Settings → Enable login startup** is an explicit user action for the standard directory. It targets the current daemon executable. Disable it before moving a build. The option does not opt into MCP. It uses a per-user Windows Run entry, a macOS LaunchAgent, or a Linux systemd user service with XDG autostart on non-systemd desktops. If your desktop cannot handle autostart, launch `engram-daemon` manually. The setting is unavailable with custom data paths. No login registration is performed during build or tests.
+**Settings → Enable startup** is an explicit user action for the standard directory. It targets the current daemon executable. Disable it before moving a build. The option does not opt into MCP. It uses a per-user Windows Run entry, a macOS LaunchAgent, or a Linux systemd user service with XDG autostart on non-systemd desktops. If your desktop cannot handle autostart, launch `engram-daemon` manually. The setting is unavailable with custom data paths. No login registration is performed during build or tests.
 
 The Windows x64 release was launched locally. Automated builds cover the remaining desktop targets in CI configuration. Native installers, code signing and notarization are pending.

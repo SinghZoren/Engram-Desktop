@@ -51,10 +51,13 @@ async function ready(test) {
   }
   throw Error("Service unavailable");
 }
-const walkthrough = process.argv.includes("--walkthrough");
+const renderTest = process.argv.includes("--render-test");
+const walkthrough = renderTest || process.argv.includes("--walkthrough");
 async function inspectDesktop(stage) {
-  console.log(stage + " Close the ENGRAM window to continue.");
-  desktop = run("engram-desktop");
+  console.log(stage + (renderTest ? "" : " Close the ENGRAM window to continue."));
+  desktop = renderTest
+    ? spawn(exe("engram-desktop"), ["--render-test"], { env, stdio: "inherit" })
+    : run("engram-desktop");
   const [code] = await once(desktop, "exit");
   assert.equal(code, 0);
   assert.equal(cli("status").protocol, 1);

@@ -1,71 +1,71 @@
-# ENGRAM
+<h1 align="center">Engram</h1>
 
-ENGRAM gives personal assistants separate inboxes in one local workspace. An authorized MCP client can pick up an assignment, propose knowledge and hand its result to the next assistant. Manual handoffs and directly invoked workers share the same task history. A single Rust daemon owns SQLite and keeps working when the desktop closes.
+<p align="center">
+  Give each assistant an inbox. Follow a task from the first assignment to the final review.
+</p>
 
-**0.1 developer preview** · MIT · Windows x64 exercised locally. Linux and macOS builds are configured in CI and await validation. The local simulator requires no API key, account, server or subscription.
+<p align="center">
+  <a href="#run-engram">Get started</a> ·
+  <a href="docs/personal-agents.md">Connect an assistant</a> ·
+  <a href="docs/providers.md">Run a local model</a> ·
+  <a href="docs/development.md">Contribute</a>
+</p>
 
-![Two simulated MCP clients and the completed review on Windows](docs/overview.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/welcome-dark.png">
+  <img alt="Engram's native desktop showing the assistant catalog" src="docs/welcome.png" width="100%">
+</picture>
 
-## Connect an assistant
+Engram is a local-first desktop app built in Rust with [GPUI](https://gpui.rs/). Assign work to an assistant, ask a second one to review the result, and keep the whole exchange on your machine. A separate background process owns SQLite and keeps the queue running when you close the window.
 
-Choose **Personal Agents** for [ChatGPT Dots, Claude Duet, Grok Bot and Meta Muse](docs/personal-agents.md). Start with manual handoff or configure the [MCP gateway](docs/gateway.md) for a compatible client. A cloud assistant needs a reachable HTTPS service. A model API key creates an independent worker under **API Workers**.
+**Developer preview** · Windows x64 tested locally · Linux and macOS targeted in CI · [MIT](LICENSE)
 
-The gateway and workflow have been tested with two simulated clients. Live consumer accounts, remote OAuth and public TLS remain untested. Muse support is limited to manual handoff and experimental service discovery. Engram cannot wake a consumer assistant. A connected assistant must check its inbox, on request or through a supported provider routine.
+## Run Engram
 
-![Assistant and local runtime setup](docs/welcome.jpg)
-
-## Run from source
-
-Install the [platform prerequisites](docs/install.md), Rust 1.90 with Cargo, Node 24 and pnpm 10.28.2. From the repository root run
-
-```sh
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-For an offline-capable build with embedded assets run `pnpm build`, then launch `target/debug/engram-desktop` (append `.exe` on Windows). Keep `engram-daemon` alongside it. For an optimized build use `pnpm release`. Each build also produces the CLI, gateway and legacy MCP stdio server. Stop any older Core before replacing the binaries.
-
-## Try it
-
-1. Choose **Try demo**. Demo studio contains four simulated workers, example records and two live mock jobs. Its database rows are isolated from Personal. The demo retains edits across launches.
-2. Choose **New task**, enter a title and select a reviewer under **Hand off result to**. Add `[retry]` to the description to exercise a single retry.
-3. Open the task to inspect its result, events and next task. Check **Team Collaboration** for the handoff and **Approvals** for review requests.
-4. Choose **Exit demo**. Personal starts empty. Use **API Workers → Add worker → Simulated** to create a worker there.
-
-[Inbox and acknowledgments](docs/inbox.jpg) · [Result and event history](docs/task-detail.jpg) · [More workflows](examples/workflows.md)
-
-## Run the two-client demo
-
-After `pnpm build`, run `node tests/gateway.mjs --show`. It uses an isolated temporary workspace, an ephemeral loopback port and two simulated MCP clients. Inspect the handoff in **Agent Inbox**. Close the window to finish the daemon lifetime and revocation checks. Omit `--show` for headless operation.
-
-## Use Core without a window
-
-Build with `cargo build -p engram-daemon -p engram-cli -p engram-mcp -p engram-gateway`. Run the daemon in one terminal and use the CLI in another. The commands below assume the build directory is on PATH.
+With the [platform prerequisites](docs/install.md) and [rustup](https://rustup.rs/) installed, run these commands from the repository root.
 
 ```sh
-engram daemon start
+cargo build --locked
+cargo run --locked -p engram-desktop
 ```
 
-```sh
-engram status
-engram agents add Atlas
-engram agents list
-engram tasks create "Outline the weekly review" --agent AGENT_ID --key review-001
-engram tasks list
-engram tasks get TASK_ID
-engram memory add "Publish the review on Friday" --private
-engram memory search Friday
-engram approvals
-engram daemon stop
-```
+For an optimized portable build, use `cargo build --locked --release`. Keep the five executables in `target/release` together. Open **engram-desktop.exe** on Windows or **engram-desktop** on macOS and Linux. Stop Core in Settings before replacing binaries.
 
-Substitute the IDs returned as JSON. The desktop and CLI use one authenticated local protocol. The daemon listens on a Windows named pipe or Unix socket. There is no HTTP management port.
+### Try a handoff without an account
 
-## Scope
+1. Select **Try demo**. This opens a separate workspace with four simulated workers.
+2. Use **New task** to assign a short brief to Atlas. Under **Send the result for review**, choose Nova.
+3. Open the task to see progress. Follow **Open handoff** to see what Nova received. **Team activity** shows the exchange.
+4. Choose **Exit demo** to return to your own workspace.
 
-- **Workers** include a deterministic simulator, OpenAI Responses, Anthropic Messages and [local endpoints](docs/providers.md) for Ollama, LM Studio, OpenClaw or a custom OpenAI-compatible server. API workers require credentials, model selection and separate approval on every invocation. Provider tests use local fixtures only.
-- **Personal Agents** use scoped MCP pickup or manual handoff. The optional [legacy stdio bridge](docs/mcp.md) retains its original shared role. Existing external profiles stay inert.
-- **Memory** supports full-text search, source filtering, review, private entries, revisions and gated deletion. Notes and handoffs remain data. Provider calls receive only explicit task context.
-- **Automation** supports durable intervals, completion events and manual triggers. Simulated work produces structured test results. No file, shell, deployment, external messaging, payment or public webhook tools are installed.
+![A completed handoff in the two-client test, with the first result and the review side by side](docs/task-detail.png)
 
-See [Installation](docs/install.md), [Architecture](docs/architecture.md), [Development](docs/development.md), [Providers](docs/providers.md), [Measurements](docs/measurements.md), [Roadmap](docs/roadmap.md) and [Security](SECURITY.md). Contributions follow [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
+[Task list](docs/overview.png) · [Running task](docs/running-task.png) · [Agent inbox](docs/inbox.png) · [More example workflows](examples/workflows.md)
+
+## Choose how work gets done
+
+| You want to use | Where to start | How it runs |
+| --- | --- | --- |
+| An existing personal assistant | [Personal agents](docs/personal-agents.md) | A compatible client checks its own inbox over MCP. Manual handoff lets you copy a task and record a reply. |
+| Ollama, LM Studio, OpenClaw or a custom server | [API workers](docs/providers.md) | Engram calls the local OpenAI-compatible endpoint after approval. The server can use remote services. |
+| An OpenAI or Anthropic model | [Developer credentials](docs/providers.md) | A separately billed worker uses an API key from the OS credential store. Each invocation requires approval. |
+
+The personal agent catalog includes ChatGPT Dot, Claude Duet, Grok Bot and Meta Muse. Access depends on the provider and your account. Muse currently supports manual handoff. Cloud MCP clients need a reachable [HTTPS gateway](docs/gateway.md). Engram cannot wake a consumer assistant. The two-client integration test uses simulated clients. Live consumer accounts and remote OAuth remain unverified.
+
+## Work from the keyboard
+
+| Action | Windows and Linux | macOS |
+| --- | --- | --- |
+| Search pages, tasks, agents and memory | Ctrl K | ⌘ K |
+| Create a task | Ctrl N | ⌘ N |
+| Toggle the sidebar | Ctrl B | ⌘ B |
+| Open a workspace section | Ctrl 1–9 | ⌘ 1–9 |
+| Close the inspector | Esc | Esc |
+
+The CLI works while Core is running. With the build folder on your PATH, try `engram status`, `engram tasks list` or `engram memory search Friday`. For headless use, start `engram-daemon` directly. The desktop and CLI connect over an authenticated named pipe or Unix socket.
+
+## Project guide
+
+- [Installation and local data](docs/install.md) · [Security](SECURITY.md) · [Architecture](docs/architecture.md)
+- [Gateway setup](docs/gateway.md) · [Legacy stdio tools](docs/mcp.md) · [Benchmarks](docs/measurements.md)
+- [Development and tests](docs/development.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)

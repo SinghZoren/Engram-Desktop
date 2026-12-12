@@ -4,7 +4,7 @@ The Rust `engram-gateway` executable exposes thirteen tools through the [officia
 
 ## Local setup
 
-Open **Connections** in Personal, choose a port and start the gateway. Check health shows the loopback response. Only a gateway launched by this daemon can be stopped from the desktop. For terminal operation, start `engram-daemon` and use the following in a second shell with the binary directory on PATH.
+Open **Connections** in Personal, choose a port and start the gateway. Check status shows the loopback response. Only a gateway launched by this daemon can be stopped from the desktop. For terminal operation, start `engram-daemon` and use the following in a second shell with the binary directory on PATH.
 
 ```sh
 engram personal gateway start --port 42731
@@ -83,4 +83,4 @@ The gateway caps HTTP requests at 48 KiB, 32 concurrent requests, a 25-second ti
 
 ## Repeatable acceptance run
 
-After `pnpm build` run `node tests/gateway.mjs`. Add `--show` to open the isolated Windows desktop on the completed workflow. Use `--walkthrough` instead to also inspect the empty workspace and a live claim. Inspect Atlas and Rowan in Overview, the timeline under Agent Inbox, and the review’s dependency in task details. Close the desktop normally. The test checks that Core still responds, revokes Atlas during a live stdio session and confirms Rowan retains access. Each run uses a temporary directory and a dynamic loopback port, then discards the synthetic workspace. For release verification, set `ENGRAM_BIN_DIR` to the directory containing all five binaries.
+After `cargo build --locked` run `node tests/gateway.mjs`. Add `--show` to open the isolated Windows desktop on the completed workflow. Use `--walkthrough` instead to also inspect the empty workspace and a live claim. Inspect Atlas and Rowan in Personal agents, the timeline under Agent Inbox, and the review’s dependency in task details. Close the desktop normally. The test checks that Core still responds, revokes Atlas during a live stdio session and confirms Rowan retains access. Each run uses a temporary directory and a dynamic loopback port, then discards the synthetic workspace. For release verification, set `ENGRAM_BIN_DIR` to the directory containing all five binaries.

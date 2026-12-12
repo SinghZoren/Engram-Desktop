@@ -15,6 +15,3 @@ engram-protocol.workspace = true
 engram-core.workspace = true
 tracing.workspace = true
 tracing-subscriber = "0.3"
-
-[dev-dependencies]
-tempfile.workspace = true

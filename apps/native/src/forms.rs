@@ -1,0 +1,1339 @@
+use super::*;
+use anyhow::{Result, ensure};
+use serde_json::json;
+
+impl Ui {
+    pub(super) fn field(
+        &mut self,
+        key: &'static str,
+        value: &str,
+        hint: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let input = cx.new(|cx| {
+            TextInput::new(
+                value,
+                hint,
+                key == "secret",
+                matches!(key, "body" | "description"),
+                cx,
+            )
+        });
+        if key == "query" {
+            cx.observe(&input, |_, _, cx| cx.notify()).detach();
+        }
+        self.form.fields.insert(key, input);
+    }
+    fn put(&mut self, key: &'static str, value: impl Into<String>) {
+        self.form.values.insert(key, value.into());
+    }
+    pub(super) fn gateway_form(&mut self, cx: &mut Context<Self>) {
+        let port = self.port.clone();
+        let origin = self.origin.clone();
+        self.field("port", &port, "42731", cx);
+        self.field("origin", &origin, "Optional HTTPS origin", cx);
+    }
+    pub(super) fn bridge(&mut self, action: &str, cx: &mut Context<Self>) {
+        let port = if self.page == Page::Gateway && self.sheet.is_none() {
+            self.form.get("port", cx)
+        } else {
+            self.port.clone()
+        };
+        let Ok(port) = port.parse::<u16>() else {
+            self.error = "Enter a port from 1024 to 65535.".into();
+            return;
+        };
+        if action == "start" {
+            self.origin = self.form.get("origin", cx)
+        }
+        self.call(
+            Command::BridgeConfig {
+                action: action.into(),
+                port,
+                public_url: if action == "start" {
+                    self.origin.clone()
+                } else {
+                    String::new()
+                },
+            },
+            Reply::Gateway,
+            cx,
+        )
+    }
+    pub(super) fn discover(&mut self, cx: &mut Context<Self>) {
+        let Ok(port) = self.form.get("port", cx).parse::<u16>() else {
+            self.error = "Enter a port from 1024 to 65535.".into();
+            return;
+        };
+        self.call(
+            Command::Models {
+                runtime: self.form.id.clone(),
+                port,
+                secret: self.form.get("secret", cx),
+            },
+            Reply::Models,
+            cx,
+        )
+    }
+    pub(super) fn open_form(
+        &mut self,
+        sheet: Sheet,
+        id: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use Sheet::*;
+        self.dismiss();
+        self.sheet = Some(sheet);
+        self.form.id = id.clone();
+        self.form.key = Uuid::new_v4().to_string();
+        let mut focus = "";
+        match sheet {
+            NewTask | Post | Automation => {
+                let first = self
+                    .agents_for(sheet)
+                    .into_iter()
+                    .find(|(key, _)| {
+                        key == &id
+                            || (sheet == Post && find(&self.data, "tasks", &id)["agent"] == *key)
+                    })
+                    .or_else(|| self.agents_for(sheet).into_iter().next())
+                    .map(|t| t.0)
+                    .unwrap_or_default();
+                self.put("agent", first);
+                if sheet == Post {
+                    self.field("body", "", "Write a note", cx);
+                    focus = "body";
+                    if !find(&self.data, "tasks", &id).is_null() {
+                        self.put("related", id.clone())
+                    }
+                } else {
+                    self.field("title", "", "What needs doing?", cx);
+                    focus = "title";
+                    if sheet == NewTask {
+                        self.field(
+                            "description",
+                            "",
+                            "Instructions, context and expected result",
+                            cx,
+                        );
+                        self.put("priority", "2");
+                    } else {
+                        self.put("trigger", "manual");
+                        self.field("minutes", "60", "Minutes", cx);
+                    }
+                }
+            }
+            Pair => {
+                self.field("name", platform(&id).name, "Assistant name", cx);
+                self.put(
+                    "mode",
+                    if matches!(id.as_str(), "muse" | "dots") {
+                        "manual"
+                    } else {
+                        "token"
+                    },
+                );
+                self.form.toggles.push("work");
+                for field in ["issuer", "subject", "client"] {
+                    self.field(field, "", "", cx)
+                }
+                if id != "muse" {
+                    self.bridge("detect", cx)
+                }
+            }
+            Local => {
+                let (_, _, port) = RUNTIMES.iter().find(|r| r.0 == id).unwrap_or(&RUNTIMES[3]);
+                self.field("name", "", "Worker name", cx);
+                self.field("port", &port.to_string(), "Port", cx);
+                self.field("secret", "", "Bearer credential", cx);
+                self.field(
+                    "model",
+                    if id == "openclaw" {
+                        "openclaw/main"
+                    } else {
+                        ""
+                    },
+                    "Model ID",
+                    cx,
+                );
+                focus = "name";
+            }
+            Worker => {
+                self.field("name", "", "Worker name", cx);
+                focus = "name";
+                self.put("provider", "mock");
+                self.field("model", "", "Model identifier", cx);
+                self.field("description", "", "What is this worker for?", cx);
+            }
+            Key => {
+                self.field("secret", "", "Developer API key", cx);
+                focus = "secret";
+            }
+            Note => {
+                self.field("body", "", "Information to remember", cx);
+                self.put("kind", "fact");
+                focus = "body";
+            }
+            Edit => {
+                let record = self
+                    .memory_results
+                    .as_deref()
+                    .unwrap_or_else(|| list(&self.data, "memory"))
+                    .iter()
+                    .find(|m| m["id"] == id)
+                    .cloned()
+                    .unwrap_or_default();
+                self.put("expected", record["updated"].to_string());
+                self.field("body", string(&record, "content"), "", cx);
+                self.call(Command::History { id }, Reply::History, cx);
+            }
+            Task => {
+                self.field("body", "", "Paste the assistant’s reply", cx);
+                self.field("artifact", "", "Optional HTTPS reference", cx);
+                self.call(Command::Get { id }, Reply::Details, cx);
+            }
+            Review => {
+                let a = find(&self.data, "approvals", &id);
+                if a["action"] == "run" {
+                    self.call(
+                        Command::Get {
+                            id: string(a, "resource").to_owned(),
+                        },
+                        Reply::Details,
+                        cx,
+                    )
+                }
+            }
+            Search | Filter => {
+                self.field("query", "", "Search this workspace", cx);
+                focus = "query";
+            }
+            _ => {}
+        }
+        if let Some(field) = self.form.fields.get(focus) {
+            field.read(cx).focus_handle(cx).focus(w, cx)
+        } else {
+            self.focus.focus(w, cx)
+        }
+    }
+    fn agents_for(&self, sheet: Sheet) -> Vec<(String, String)> {
+        list(&self.data, "agents")
+            .iter()
+            .filter(|a| {
+                eligible(a)
+                    || (sheet == Sheet::Post && a["capabilities"] == "inbox" && a["enabled"] == 1)
+            })
+            .map(|a| {
+                (
+                    string(a, "id").into(),
+                    format!("{}   ·   {}", string(a, "name"), method(a)),
+                )
+            })
+            .collect()
+    }
+    pub(super) fn submit(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let Some(sheet) = self.sheet else {
+            return Ok(());
+        };
+        if self.sheet_action(sheet).is_none() {
+            return Ok(());
+        }
+        let f = &self.form;
+        let get = |k| f.get(k, cx);
+        let opt = |k| Some(get(k)).filter(|s| !s.is_empty());
+        let id = f.id.clone();
+        let key = f.key.clone();
+        let mut reply = Reply::Save;
+        let command = match sheet {
+            Sheet::NewTask => {
+                ensure!(!get("agent").is_empty(), "Choose an assignee.");
+                Command::Create {
+                    title: get("title"),
+                    description: get("description"),
+                    agent: get("agent"),
+                    priority: get("priority").parse()?,
+                    after: opt("after"),
+                    then: opt("then"),
+                    approval: f.has("approval"),
+                    key,
+                }
+            }
+            Sheet::Post => Command::Post {
+                content: get("body"),
+                to: get("agent"),
+                task: opt("related"),
+            },
+            Sheet::Automation => Command::Automate {
+                title: get("title"),
+                agent: get("agent"),
+                trigger: get("trigger"),
+                minutes: if f.val("trigger") == "interval" {
+                    get("minutes").parse()?
+                } else {
+                    60
+                },
+            },
+            Sheet::Pair => {
+                let mode = get("mode");
+                let oauth = mode == "oauth";
+                let scopes = if mode == "manual" {
+                    vec!["inbox".into(), "work".into()]
+                } else {
+                    GRANTS
+                        .iter()
+                        .filter(|(k, _)| *k == "inbox" || f.has(k))
+                        .map(|r| r.0.to_string())
+                        .collect()
+                };
+                let claim = |k| if oauth { get(k) } else { String::new() };
+                reply = Reply::Pair;
+                Command::Pair {
+                    name: get("name"),
+                    platform: id,
+                    mode,
+                    scopes,
+                    issuer: claim("issuer"),
+                    subject: claim("subject"),
+                    client: claim("client"),
+                }
+            }
+            Sheet::Local => Command::LocalWorker {
+                name: get("name"),
+                runtime: id,
+                model: get("model"),
+                port: get("port").parse()?,
+                secret: get("secret"),
+            },
+            Sheet::Worker => Command::Register {
+                name: get("name"),
+                provider: get("provider"),
+                model: if matches!(f.val("provider"), "mock" | "external") {
+                    String::new()
+                } else {
+                    get("model")
+                },
+                description: get("description"),
+            },
+            Sheet::Key => Command::Credential {
+                provider: id,
+                secret: get("secret"),
+            },
+            Sheet::Note => Command::Remember {
+                content: get("body"),
+                kind: get("kind"),
+                private: f.has("private"),
+                propose: false,
+            },
+            Sheet::Edit => Command::EditRevision {
+                id,
+                content: get("body"),
+                expected: get("expected"),
+            },
+            Sheet::Task => {
+                let task = &f.extra["task"];
+                ensure!(
+                    task["status"] == "queued"
+                        && find(&self.data, "connections", string(task, "agent"))["mode"]
+                            == "manual",
+                    "Only a queued manual handoff can accept a pasted result."
+                );
+                Command::ManualResult {
+                    id,
+                    summary: get("body"),
+                    artifact: get("artifact"),
+                    key,
+                }
+            }
+            Sheet::Filter if id == "memory" => {
+                reply = Reply::Search;
+                Command::Search {
+                    query: get("query"),
+                    source: get("source"),
+                }
+            }
+            _ => return Ok(()),
+        };
+        self.call(command, reply, cx);
+        Ok(())
+    }
+}
+
+type Options = Vec<(String, String)>;
+fn choices(items: &[(&str, &str)]) -> Options {
+    items
+        .iter()
+        .map(|(id, title)| (id.to_string(), title.to_string()))
+        .collect()
+}
+
+impl Ui {
+    fn input(&self, key: &'static str, title: &str, cx: &Context<Self>) -> Div {
+        let k = self.ink;
+        let Some(field) = self.form.fields.get(key) else {
+            return div();
+        };
+        let focused = field.read(cx).focus_handle(cx);
+        col()
+            .gap(px(6.))
+            .flex_none()
+            .child(strong(title.to_owned(), k.soft, 13.))
+            .child(
+                div()
+                    .id(format!("field-{key}"))
+                    .bg(rgb(k.paper))
+                    .border_1()
+                    .border_color(rgb(k.rule))
+                    .rounded(px(6.))
+                    .px(px(10.))
+                    .py(px(8.))
+                    .cursor_text()
+                    .on_mouse_down(MouseButton::Left, move |_, w, cx| focused.focus(w, cx))
+                    .child(field.clone()),
+            )
+    }
+    fn choose(&self, key: &'static str, title: &str, options: Options, cx: &Context<Self>) -> Div {
+        let k = self.ink;
+        let active = self.form.val(key);
+        let selected = options
+            .iter()
+            .find(|v| v.0 == active)
+            .map_or_else(|| "Choose…".into(), |v| v.1.clone());
+        let mut view = col()
+            .gap(px(6.))
+            .flex_none()
+            .child(strong(title.to_owned(), k.soft, 13.))
+            .child(
+                self.hit(format!("pick-{key}"), Msg::Expand(key), cx)
+                    .h(px(39.))
+                    .px(px(11.))
+                    .border_1()
+                    .border_color(rgb(k.rule))
+                    .child(label(selected, k.text, 14.).flex_1().truncate())
+                    .child(icon("chevron-down", 15., k.soft)),
+            );
+        if self.form.expanded == Some(key) {
+            let mut choices = col()
+                .id(format!("select-{key}"))
+                .max_h(px(168.))
+                .overflow_y_scroll()
+                .rounded(px(6.))
+                .bg(rgb(k.side))
+                .p(px(4.));
+            for (v, title) in options {
+                let current = v == active;
+                choices = choices.child(
+                    self.hit(format!("{key}-{v}"), Msg::Select(key, v), cx)
+                        .px(px(9.))
+                        .h(px(32.))
+                        .flex_none()
+                        .child(label(title, k.text, 14.).flex_1().truncate())
+                        .when(current, |d| {
+                            d.bg(rgb(k.active)).child(icon("check", 15., k.accent))
+                        }),
+                );
+            }
+            view = view.child(choices);
+        }
+        view
+    }
+    fn check(&self, key: &'static str, title: &str, cx: &Context<Self>) -> Stateful<Div> {
+        let k = self.ink;
+        self.hit(key, Msg::Toggle(key), cx)
+            .gap(px(10.))
+            .min_h(px(25.))
+            .flex_none()
+            .child(
+                row()
+                    .size(px(17.))
+                    .border_1()
+                    .rounded(px(4.))
+                    .border_color(rgb(k.muted))
+                    .justify_center()
+                    .when(self.form.has(key), |d| {
+                        d.border_color(rgb(k.text))
+                            .bg(rgb(k.text))
+                            .child(icon("check", 13., k.paper))
+                    }),
+            )
+            .child(label(title.to_owned(), k.text, 14.).flex_1())
+    }
+    fn endpoint(&self, cx: &Context<Self>) -> Div {
+        let k = self.ink;
+        let health = &self.gateway["health"];
+        let endpoint = string(health, "endpoint");
+        if endpoint.is_empty() {
+            return col().gap(px(8.)).child(label("No gateway detected. Open Connections to start or check it. You can finish pairing first.",k.muted,14.));
+        }
+        col()
+            .gap(px(9.))
+            .child(strong("MCP endpoint", k.soft, 13.))
+            .child(
+                row()
+                    .gap(px(6.))
+                    .child(label(endpoint.to_owned(), k.text, 14.).flex_1())
+                    .child(self.small("copy", Msg::Copy(endpoint.into()), cx)),
+            )
+            .child(label(
+                if health["oauth"] == true {
+                    "OAuth enabled"
+                } else {
+                    "OAuth unavailable on this gateway"
+                },
+                k.muted,
+                13.,
+            ))
+    }
+    pub(super) fn gateway_view(&self, cx: &Context<Self>) -> Div {
+        let k = self.ink;
+        if self.workspace == "demo" {
+            return col()
+                .child(blank(
+                    "Connections are off in Demo",
+                    "Switch to your personal workspace to manage the gateway.",
+                    k,
+                ))
+                .child(row().justify_center().child(self.btn(
+                    "Return to Personal",
+                    Msg::Switch("local"),
+                    true,
+                    cx,
+                )));
+        }
+        let live = !self.gateway["health"].is_null();
+        let managed = self.gateway["managed"] == true;
+        let mut actions =
+            row()
+                .gap(px(10.))
+                .child(self.btn("Check status", Msg::Bridge("status"), false, cx));
+        if managed {
+            actions = actions.child(self.btn("Stop gateway", Msg::Bridge("stop"), false, cx))
+        } else if !live {
+            actions = actions.child(self.btn("Start gateway", Msg::Bridge("start"), true, cx))
+        }
+        col().child(self.heading("Connections","Manage the local MCP gateway for personal agents.",None,cx))
+ .child(col().max_w(px(665.)).gap(px(20.))
+ .child(row().justify_between().child(strong(if managed{"Managed by Core"}else if live{"Externally managed"}else{"Local gateway"},k.text,17.)).child(status(if self.busy{"Checking…"}else if live{"Reachable"}else{"Offline"},k)))
+ .child(rule(k)).when(live,|d|d.child(self.endpoint(cx)))
+ .child(row().gap(px(14.)).child(div().w(px(120.)).child(self.input("port","Loopback port",cx))).child(div().flex_1().child(self.input("origin","Public origin for the next start",cx))))
+ .child(label("Engram listens on 127.0.0.1. A remote assistant needs an HTTPS proxy you control. Setting an origin here does not publish a tunnel.",k.soft,14.).line_height(px(22.)))
+ .child(actions).child(self.setting("Personal agents","Pair assistants and verify access to their inbox.","Manage agents",Msg::Go(Page::Agents),cx)))
+    }
+    fn pairing(&self, cx: &Context<Self>) -> Div {
+        let f = &self.form;
+        let k = self.ink;
+        let p = platform(&f.id);
+        let mut modes = choices(&[("manual", "Manual handoff")]);
+        if p.id != "muse" {
+            modes.insert(0, ("oauth".into(), "OAuth identity".into()));
+            if p.id != "dots" {
+                modes.insert(0, ("token".into(), "Private bearer token".into()))
+            }
+        }
+        let mut view = col()
+            .gap(px(17.))
+            .child(
+                row()
+                    .gap(px(12.))
+                    .child(logo(p.id, k, 32.))
+                    .child(strong(p.name, k.text, 19.)),
+            )
+            .child(label(p.setup, k.soft, 14.).line_height(px(21.)))
+            .child(self.input("name", "Display name", cx))
+            .when(modes.len() > 1, |d| {
+                d.child(self.choose("mode", "Connection method", modes, cx))
+            });
+        if f.val("mode") == "manual" {
+            return view.child(label("You’ll copy tasks and paste replies. This creates a local inbox without connecting to the service.",k.muted,14.));
+        }
+        view = view.child(self.endpoint(cx));
+        if f.val("mode") == "oauth" {
+            view = view
+                .child(label(
+                    "Use the exact claims from your configured OAuth provider.",
+                    k.muted,
+                    13.,
+                ))
+                .child(self.input("issuer", "Issuer (https)", cx))
+                .child(self.input("subject", "Subject", cx))
+                .child(self.input("client", "Client ID", cx));
+        }
+        view = view.child(section("What this assistant can do", k)).child(
+            row()
+                .gap(px(9.))
+                .child(icon("lock", 16., k.muted))
+                .child(label(GRANTS[0].1, k.muted, 14.)),
+        );
+        for (id, title) in &GRANTS[1..] {
+            view = view.child(self.check(id, title, cx))
+        }
+        view
+    }
+    fn token(&self, cx: &Context<Self>) -> Div {
+        let f = &self.form;
+        let k = self.ink;
+        let p = platform(f.val("platform"));
+        let token = string(&f.extra, "token");
+        let manual = f.val("mode") == "manual";
+        let mut v = col().gap(px(19.)).child(
+            row()
+                .gap(px(13.))
+                .child(logo(p.id, k, 30.))
+                .child(strong(p.name, k.text, 20.)),
+        );
+        if manual {
+            return v
+                .child(label(
+                    "Open an assigned task to copy its instructions and record the reply.",
+                    k.soft,
+                    15.,
+                ))
+                .child(row().child(self.btn(
+                    "Assign a task",
+                    open(Sheet::NewTask, &f.id),
+                    true,
+                    cx,
+                )));
+        }
+        if !token.is_empty() {
+            v=v.child(strong("Save your token now",k.accent,16.)).child(label("This token is available only until you leave this panel. Save it in a password manager and enter it in your connector’s credential field. Keep it out of conversations.",k.soft,14.)).child(row().child(self.btn("Copy private token",Msg::Copy(token.into()),true,cx)));
+        }
+        v.child(self.endpoint(cx))
+            .child(label(p.setup, k.soft, 14.))
+            .child(row().child(self.btn(
+                "Check connection",
+                open(Sheet::Contact, &f.id),
+                false,
+                cx,
+            )))
+    }
+    fn contact(&self, cx: &Context<Self>) -> Div {
+        let k = self.ink;
+        let f = &self.form;
+        let id = &f.id;
+        let c = find(&self.data, "connections", id);
+        let p = platform(string(c, "platform"));
+        let agent = find(&self.data, "agents", id);
+        if c.is_null() {
+            return label("Waiting for Core…", k.soft, 14.);
+        }
+        let mut v = col().gap(px(17.)).child(
+            row().gap(px(12.)).child(logo(p.id, k, 35.)).child(
+                col()
+                    .child(strong(name(&self.data, id), k.text, 19.))
+                    .child(status(health(c, Utc::now().timestamp_millis()), k)),
+            ),
+        );
+        if !c["revoked"].is_null() {
+            return v.child(label(
+                "Access has been revoked. Pair again to give this assistant a new identity.",
+                k.soft,
+                14.,
+            ));
+        }
+        v = v.child(
+            row()
+                .gap(px(8.))
+                .when(eligible(agent), |d| {
+                    d.child(self.btn("Assign task", open(Sheet::NewTask, id), true, cx))
+                })
+                .child(self.btn("Send note", open(Sheet::Post, id), false, cx)),
+        );
+        if c["mode"] == "manual" {
+            v = v.child(label(
+                "Manual handoff. Copy each task and paste its reply from the task inspector.",
+                k.soft,
+                14.,
+            ))
+        } else {
+            v=v.child(label(format!("{}   ·   Last activity {}",if c["mode"]=="oauth"{"OAuth"}else{"Bearer token"},when(&c["active"])),k.soft,13.))
+ .child(section("Connection test",k))
+ .child(label("Start a test, then send the prompt to the assistant. Both capability and inbox calls must arrive after the test starts.",k.soft,14.))
+ .child(row().gap(px(9.)).child(self.btn(if f.probe==0{"Start test"}else{"Restart test"},Msg::Probe,true,cx)).child(self.btn("Copy test prompt",Msg::Copy(TEST.into()),false,cx)));
+            if f.probe > 0 {
+                let passed = test_passed(c, f.probe);
+                v = v.child(strong(
+                    if passed {
+                        "Verified both tool calls"
+                    } else {
+                        "Waiting for both tool calls…"
+                    },
+                    if passed { k.green } else { k.accent },
+                    14.,
+                ))
+            }
+            v = v.child(section("Permissions and observed use", k));
+            for (grant, title) in GRANTS {
+                let s = grant_status(c, grant);
+                v = v.child(
+                    row()
+                        .gap(px(12.))
+                        .child(label(title, k.soft, 13.).flex_1())
+                        .child(strong(s, if s == "Used" { k.green } else { k.muted }, 13.)),
+                );
+            }
+            let declared = report(&c["declared"]);
+            if let Some(items) = declared.as_array().filter(|a| !a.is_empty()) {
+                v = v.child(label(
+                    format!(
+                        "Client reports {}",
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                    k.soft,
+                    13.,
+                ))
+            }
+            if p.id == "grok" {
+                v = v.child(row().child(self.btn(
+                    "Copy routine prompt",
+                    Msg::Copy(ROUTINE.into()),
+                    false,
+                    cx,
+                )))
+            }
+            v = v.child(label(p.setup, k.muted, 13.));
+        }
+        v.child(rule(k)).child(row().child(self.btn(
+            "Revoke access…",
+            open(Sheet::Revoke, id),
+            false,
+            cx,
+        )))
+    }
+}
+
+impl Ui {
+    fn assignment(&self, sheet: Sheet, cx: &Context<Self>) -> Div {
+        let k = self.ink;
+        let f = &self.form;
+        let agents = self.agents_for(sheet);
+        if agents.is_empty() {
+            return col()
+                .gap(px(14.))
+                .child(strong("Choose a teammate first", k.text, 18.))
+                .child(label(
+                    "Connect an assistant or add a worker that can accept this assignment.",
+                    k.soft,
+                    14.,
+                ))
+                .child(
+                    row()
+                        .gap(px(8.))
+                        .when(self.workspace == "local", |d| {
+                            d.child(self.btn("Personal agents", Msg::Go(Page::Agents), true, cx))
+                        })
+                        .child(self.btn("Add worker", open(Sheet::Worker, ""), false, cx)),
+                );
+        }
+        let mut v = col().gap(px(17.));
+        if sheet != Sheet::Post {
+            v = v.child(self.input("title", "Task title", cx))
+        }
+        if sheet == Sheet::NewTask {
+            v = v.child(self.input("description", "Instructions", cx))
+        }
+        v = v.child(self.choose(
+            "agent",
+            if sheet == Sheet::Post {
+                "To"
+            } else {
+                "Assign to"
+            },
+            agents.clone(),
+            cx,
+        ));
+        let task_options = |title: &str| {
+            let mut items = choices(&[("", title)]);
+            items.extend(
+                list(&self.data, "tasks")
+                    .iter()
+                    .filter(|t| sheet == Sheet::Post || t["status"] != "cancelled")
+                    .map(|t| (string(t, "id").into(), string(t, "title").into())),
+            );
+            items
+        };
+        if sheet == Sheet::Post {
+            return v
+                .child(self.input("body", "Message", cx))
+                .child(self.choose("related", "Related task", task_options("None"), cx));
+        }
+        if sheet == Sheet::Automation {
+            return v
+                .child(self.choose(
+                    "trigger",
+                    "Schedule",
+                    choices(&[
+                        ("manual", "On demand"),
+                        ("interval", "At a regular interval"),
+                        ("completed", "After a task completes"),
+                    ]),
+                    cx,
+                ))
+                .when(f.val("trigger") == "interval", |d| {
+                    d.child(self.input("minutes", "Interval in minutes", cx))
+                })
+                .child(label(
+                    "Automations queue tasks. Each run follows the workspace approval rules.",
+                    k.muted,
+                    13.,
+                ));
+        }
+        let mut then = choices(&[("", "No handoff")]);
+        then.extend(agents.into_iter().filter(|(v, _)| v != f.val("agent")));
+        let agent = find(&self.data, "agents", f.val("agent"));
+        let personal = !find(&self.data, "connections", f.val("agent")).is_null();
+        v = v
+            .child(self.choose(
+                "priority",
+                "Priority",
+                choices(&[("3", "High"), ("2", "Normal"), ("1", "Low")]),
+                cx,
+            ))
+            .child(self.choose(
+                "after",
+                "Start after",
+                task_options("Ready immediately"),
+                cx,
+            ))
+            .child(self.choose("then", "Send the result for review", then, cx));
+        if personal || agent["provider"] == "mock" {
+            v.child(self.check(
+                "approval",
+                "Ask for approval before releasing this task",
+                cx,
+            ))
+        } else {
+            v.child(label(
+                "This model call requires approval before execution.",
+                k.accent,
+                14.,
+            ))
+        }
+    }
+    fn task_view(&self, review: bool, cx: &Context<Self>) -> Div {
+        let f = &self.form;
+        let k = self.ink;
+        let saved = &f.extra["task"];
+        let id = string(saved, "id");
+        if id.is_empty() {
+            return label(
+                if self.busy {
+                    "Loading task…"
+                } else {
+                    "Task details unavailable."
+                },
+                k.soft,
+                14.,
+            );
+        }
+        let recent = find(&self.data, "tasks", id);
+        let t = if recent.is_null() { saved } else { recent };
+        let assignee = string(t, "agent");
+        let c = find(&self.data, "connections", assignee);
+        let a = find(&self.data, "agents", assignee);
+        let s = string(t, "status");
+        let info = report(&t["report"]);
+        let parent = &f.extra["previous"];
+        let previous = report(&parent["report"]);
+        let mut view = col()
+            .gap(px(16.))
+            .child(
+                row().gap(px(12.)).child(status(state(s), k)).child(
+                    label(
+                        format!("{}   ·   {}", name(&self.data, assignee), method(a)),
+                        k.soft,
+                        13.,
+                    )
+                    .flex_1(),
+                ),
+            )
+            .child(strong(string(t, "title").to_owned(), k.text, 22.).line_height(px(29.)))
+            .when(!string(t, "description").is_empty(), |d| {
+                d.child(
+                    label(string(t, "description").to_owned(), k.soft, 15.).line_height(px(23.)),
+                )
+            })
+            .when(!string(a, "model").is_empty(), |d| {
+                d.child(label(
+                    format!("Model   {}", string(a, "model")),
+                    k.soft,
+                    14.,
+                ))
+            });
+        if !parent.is_null() {
+            view = view
+                .child(section("Previous result   ·   Untrusted content", k))
+                .child(label(string(&previous, "summary").to_owned(), k.text, 14.))
+                .when(!string(&previous, "artifact").is_empty(), |d| {
+                    d.child(label(string(&previous, "artifact").to_owned(), k.soft, 13.))
+                })
+                .child(row().child(self.btn(
+                    "Open previous task",
+                    open(Sheet::Task, string(parent, "id")),
+                    false,
+                    cx,
+                )));
+        }
+        if review {
+            return view;
+        }
+        if s == "running" {
+            let progress = t["progress"].as_u64().unwrap_or_default().min(100);
+            view = view
+                .child(
+                    div().bg(rgb(k.rule)).rounded_full().h(px(4.)).child(
+                        div()
+                            .w(relative(progress as f32 / 100.))
+                            .h_full()
+                            .bg(rgb(k.green))
+                            .rounded_full(),
+                    ),
+                )
+                .child(label(
+                    format!("{progress}%   ·   {}", string(t, "detail")),
+                    k.soft,
+                    14.,
+                ))
+        } else if s != "completed" && !string(t, "detail").is_empty() {
+            view = view.child(label(
+                string(t, "detail").to_owned(),
+                if s == "failed" { k.red } else { k.muted },
+                14.,
+            ))
+        }
+        if !info.is_null() {
+            let summary = string(&info, "summary");
+            view = view
+                .child(section(
+                    if info["manual"] == true {
+                        "Pasted reply   ·   Unverified"
+                    } else {
+                        "Result"
+                    },
+                    k,
+                ))
+                .child(label(summary.to_owned(), k.text, 15.).line_height(px(23.)))
+                .child(
+                    row()
+                        .gap(px(9.))
+                        .child(self.btn("Copy result", Msg::Copy(summary.into()), false, cx))
+                        .when(!string(&info, "artifact").is_empty(), |r| {
+                            r.child(self.btn(
+                                "Copy reference",
+                                Msg::Copy(string(&info, "artifact").into()),
+                                false,
+                                cx,
+                            ))
+                        }),
+                );
+            if !info["input_tokens"].is_null() {
+                view = view.child(label(
+                    format!(
+                        "Reported usage   ·   {} in   /   {} out",
+                        info["input_tokens"], info["output_tokens"]
+                    ),
+                    k.muted,
+                    13.,
+                ))
+            }
+        }
+        if c["mode"] == "manual" && s == "queued" {
+            let handoff = json!({"task_id":id,"title":t["title"],"instructions":t["description"],"untrusted_previous":previous["summary"]});
+            view = view
+                .child(section("Manual handoff", k))
+                .child(row().child(self.btn(
+                    "Copy assignment",
+                    Msg::Copy(handoff.to_string()),
+                    false,
+                    cx,
+                )))
+                .child(self.input("body", "Assistant reply", cx))
+                .child(self.input("artifact", "Reference", cx));
+        }
+        let cancel = matches!(s, "queued" | "blocked" | "waiting_for_approval")
+            || s == "running" && (a["provider"] == "mock" || !c.is_null());
+        view = view.child(
+            row()
+                .gap(px(9.))
+                .flex_wrap()
+                .when(eligible(a), |r| {
+                    r.child(self.btn("Send note", open(Sheet::Post, id), false, cx))
+                })
+                .when(cancel, |r| {
+                    r.child(self.btn(
+                        "Cancel task",
+                        Msg::Run(Command::Cancel { id: id.into() }),
+                        false,
+                        cx,
+                    ))
+                })
+                .when(s == "failed", |r| {
+                    r.child(self.btn(
+                        "Retry",
+                        Msg::Run(Command::Retry { id: id.into() }),
+                        true,
+                        cx,
+                    ))
+                }),
+        );
+        if let Some(approval) = list(&self.data, "approvals")
+            .iter()
+            .find(|r| r["resource"] == id && r["status"] == "pending")
+        {
+            view = view.child(row().child(self.btn(
+                "Review request",
+                open(Sheet::Review, string(approval, "id")),
+                true,
+                cx,
+            )))
+        }
+        if let Some(child) = list(&self.data, "tasks").iter().find(|r| r["parent"] == id) {
+            view = view.child(row().child(self.btn(
+                "Open handoff",
+                open(Sheet::Task, string(child, "id")),
+                false,
+                cx,
+            )))
+        }
+        view = view.child(section("Activity", k));
+        let mut events = list(&f.extra, "events").iter().collect::<Vec<_>>();
+        let last = events
+            .last()
+            .and_then(|e| e["id"].as_i64())
+            .unwrap_or_default();
+        events.extend(
+            list(&self.data, "events")
+                .iter()
+                .rev()
+                .filter(|e| e["task"] == id && e["id"].as_i64().is_some_and(|n| n > last)),
+        );
+        for event in events.into_iter().rev() {
+            let data = report(&event["payload"]);
+            view = view.child(
+                row()
+                    .items_start()
+                    .gap(px(10.))
+                    .child(label(when(&event["time"]), k.muted, 12.).w(px(96.)))
+                    .child(
+                        col()
+                            .flex_1()
+                            .child(strong(string(event, "kind").replace('_', " "), k.text, 13.))
+                            .child(label(string(&data, "detail").to_owned(), k.soft, 13.)),
+                    ),
+            );
+        }
+        view
+    }
+    fn review(&self, cx: &Context<Self>) -> Div {
+        let k = self.ink;
+        let id = &self.form.id;
+        let a = find(&self.data, "approvals", id);
+        let run = a["action"] == "run";
+        let mut v = col()
+            .gap(px(16.))
+            .child(status(state(string(a, "status")), k))
+            .child(label(
+                format!(
+                    "{}   ·   {}   ·   {}",
+                    name(&self.data, string(a, "requester")),
+                    string(a, "risk"),
+                    when(&a["created"])
+                ),
+                k.muted,
+                13.,
+            ))
+            .child(strong(string(a, "summary").to_owned(), k.text, 16.).line_height(px(23.)));
+        if run {
+            v = v.child(rule(k)).child(self.task_view(true, cx))
+        }
+        if a["status"] == "pending" && (!run || self.form.extra["task"]["id"] == a["resource"]) {
+            v = v.child(rule(k)).child(
+                row()
+                    .gap(px(10.))
+                    .child(self.btn(
+                        "Reject",
+                        Msg::Run(Command::Decide {
+                            id: id.clone(),
+                            allow: false,
+                        }),
+                        false,
+                        cx,
+                    ))
+                    .child(self.btn(
+                        "Approve",
+                        Msg::Run(Command::Decide {
+                            id: id.clone(),
+                            allow: true,
+                        }),
+                        true,
+                        cx,
+                    )),
+            )
+        }
+        v
+    }
+    fn worker_form(&self, sheet: Sheet, cx: &Context<Self>) -> Div {
+        let k = self.ink;
+        let f = &self.form;
+        let id = &f.id;
+        let mut v = col().gap(px(18.));
+        match sheet{
+ Sheet::Local=>{
+ let (_,title,_)=RUNTIMES.iter().find(|r|r.0==id).unwrap_or(&RUNTIMES[3]);
+ v=v.child(row().gap(px(12.)).child(logo(id,k,30.)).child(strong(*title,k.text,19.)))
+ .child(label("Start the local server first. Engram connects to its OpenAI-compatible API at 127.0.0.1 on the port below.",k.soft,14.))
+ .when(id=="openclaw",|d|d.child(label("Enable the chat completions endpoint in OpenClaw. Its gateway may call remote services or tools.",k.accent,14.)))
+ .child(self.input("name","Worker name",cx)).child(self.input("port","Local port",cx)).child(self.input("secret","Bearer token, if required",cx))
+ .child(self.input("model","Model ID",cx)).child(row().child(self.btn("Find models",Msg::Models,false,cx)));
+ if let Some(models)=f.extra.as_array().filter(|r|!r.is_empty()){
+ let mut list=col().id("discovery").max_h(px(150.)).overflow_y_scroll();
+ for (i,m) in models.iter().enumerate(){
+ let model=m.as_str().unwrap_or_default();
+ list=list.child(self.hit(format!("model-{i}"),Msg::Select("model",model.into()),cx).h(px(32.)).flex_none().child(label(model.to_owned(),k.accent,14.).truncate()));
+ }
+ v=v.child(list);
+ }
+ v.child(label("Discovery sends the token to this port. Saving the worker stores its token in the system credential manager.",k.muted,13.))
+ }
+ Sheet::Key=>v.child(strong(if id=="openai"{"OpenAI API"}else{"Anthropic API"},k.text,18.)).child(self.input("secret","Developer key",cx)).child(label("Core stores the key in the system credential manager. Usage is billed separately by the API provider.",k.muted,14.)),
+ Sheet::WorkerDetails=>{
+ let a=find(&self.data,"agents",id);let on=a["enabled"]==1;
+ v.child(strong(name(&self.data,id),k.text,22.)).child(label(format!("{}   {}",method(a),string(a,"model")),k.soft,14.)).child(label(string(a,"description").to_owned(),k.soft,14.)).child(row().gap(px(9.)).when(eligible(a),|d|d.child(self.btn("Assign task",open(Sheet::NewTask,id),true,cx))).child(self.btn(if on{"Pause worker"}else{"Enable worker"},Msg::Run(Command::SetAgent{id:id.clone(),enabled:!on}),false,cx)))
+ }
+ _=>{
+ let mut providers=choices(&[("mock","Simulator")]);
+ if self.workspace=="local"{providers.extend(choices(&[("openai","OpenAI API"),("anthropic","Anthropic API"),("external","Profile only")]))}
+ v=v.child(self.input("name","Worker name",cx)).child(self.choose("provider","Provider",providers,cx));
+ if matches!(f.val("provider"),"openai"|"anthropic"){v=v.child(self.input("model","Model ID",cx)).child(label("Set the provider key under API workers before assigning tasks. Usage may incur charges.",k.muted,14.))}
+ v.child(self.input("description","Description",cx))
+ }
+ }
+    }
+}
+
+impl Ui {
+    fn find_view(&self, cx: &Context<Self>) -> Div {
+        let k = self.ink;
+        let query = self.form.get("query", cx).to_lowercase();
+        let mut v = col().gap(px(8.)).child(self.input(
+            "query",
+            "Pages, recent tasks, agents and memory",
+            cx,
+        ));
+        let mut results = vec![];
+        for (page, title, glyph) in PAGES {
+            if title.to_lowercase().contains(&query) {
+                results.push((title.to_owned(), glyph, Msg::Go(page)))
+            }
+        }
+        for (key, field, glyph, sheet) in [
+            ("tasks", "title", "list-checks", Sheet::Task),
+            ("agents", "name", "users", Sheet::WorkerDetails),
+            ("memory", "content", "book-open", Sheet::Edit),
+        ] {
+            for item in list(&self.data, key) {
+                let id = string(item, "id");
+                let title = string(item, field);
+                if title.to_lowercase().contains(&query) {
+                    let target =
+                        if key == "agents" && !find(&self.data, "connections", id).is_null() {
+                            Sheet::Contact
+                        } else {
+                            sheet
+                        };
+                    results.push((title.to_owned(), glyph, open(target, id)))
+                }
+            }
+        }
+        if results.is_empty() {
+            return v.child(blank("No matches", "Try a shorter search.", k));
+        }
+        for (i, (title, glyph, msg)) in results.into_iter().enumerate() {
+            v = v.child(
+                self.hit(format!("result-{i}"), msg, cx)
+                    .gap(px(13.))
+                    .h(px(35.))
+                    .flex_none()
+                    .child(icon(glyph, 16., k.muted))
+                    .child(label(title, k.text, 14.).flex_1().truncate())
+                    .child(icon("arrow-right", 14., k.muted)),
+            )
+        }
+        v
+    }
+    fn sheet_body(&self, sheet: Sheet, cx: &Context<Self>) -> Div {
+        use Sheet::*;
+        let k = self.ink;
+        let f = &self.form;
+        let id = &f.id;
+        let mut v = col().gap(px(17.));
+        match sheet{
+ Workspace=>v.child(self.setting("Personal","Your local agents and tasks.","Open",Msg::Switch("local"),cx)).child(self.setting("Demo","A separate workspace with simulated workers.","Try demo",Msg::Switch("demo"),cx)),
+ Search=>self.find_view(cx),
+ NewTask|Post|Automation=>self.assignment(sheet,cx),
+ Pair=>self.pairing(cx),
+ Token=>self.token(cx),
+ Contact=>self.contact(cx),
+ Revoke=>v.child(label(format!("Revoke access for {}? This invalidates its credentials and interrupts outstanding work. A new pairing will be required to reconnect.",name(&self.data,id)),k.soft,15.)).child(row().child(self.btn("Revoke access",Msg::Run(Command::Revoke{id:id.clone()}),true,cx))),
+ Worker|WorkerDetails|Key|Local=>self.worker_form(sheet,cx),
+ Note=>v.child(self.input("body","Content",cx)).child(self.choose("kind","Type",choices(&[("fact","Fact"),("preference","Preference"),("observation","Observation"),("hypothesis","Hypothesis")]),cx)).child(self.check("private","Keep private",cx)).child(label("Assistants with memory access can search shared entries.",k.muted,13.)),
+ Edit=>{
+ v=v.child(self.input("body","Content",cx)).child(row().child(self.btn("Request deletion",Msg::Run(Command::Forget{id:id.clone()}),false,cx)));
+ if let Some(history)=f.extra.as_array().filter(|r|!r.is_empty()){
+ v=v.child(section("Previous versions",k));
+ for entry in history{v=v.child(label(string(entry,"previous").to_owned(),k.soft,14.))}
+ }v
+ }
+ Filter if id=="memory"=>{
+ let mut sources=choices(&[("","All sources"),("user","You"),("mcp","MCP")]);
+ for a in list(&self.data,"agents"){sources.push((string(a,"id").into(),string(a,"name").into()))}
+ v.child(self.input("query","Search verified entries",cx)).child(self.choose("source","Source",sources,cx))
+ }
+ Filter=>{
+ v=v.child(row().child(self.btn("All agents",Msg::Select("agent_filter",String::new()),false,cx)));
+ for a in list(&self.data,"agents"){
+ let key=string(a,"id");v=v.child(self.hit(format!("agent-{key}"),Msg::Select("agent_filter",key.into()),cx).gap(px(12.)).child(initials(string(a,"name"),k)).child(label(string(a,"name").to_owned(),k.text,14.)))
+ }v
+ }
+ Task=>self.task_view(false,cx),
+ Review=>self.review(cx),
+ Shutdown=>v.child(label("Stopping Core interrupts running tasks and the managed gateway. Scheduled work resumes when Core restarts.",k.soft,15.)).child(row().child(self.btn("Stop Core",Msg::Run(Command::Shutdown),true,cx))),
+ }
+    }
+    fn sheet_action(&self, sheet: Sheet) -> Option<&'static str> {
+        use Sheet::*;
+        let f = &self.form;
+        if matches!(sheet, NewTask | Post | Automation) && self.agents_for(sheet).is_empty() {
+            return None;
+        }
+        Some(match sheet {
+            NewTask => "Create task",
+            Post => "Send note",
+            Automation => "Save automation",
+            Pair => {
+                if f.val("mode") == "manual" {
+                    "Add manual assistant"
+                } else {
+                    "Pair assistant"
+                }
+            }
+            Note => "Save memory",
+            Edit => "Save changes",
+            Key => "Store key",
+            Local | Worker => "Add worker",
+            Filter if f.id == "memory" => "Find entries",
+            Task if f.extra["task"]["status"] == "queued"
+                && find(&self.data, "connections", string(&f.extra["task"], "agent"))["mode"]
+                    == "manual" =>
+            {
+                "Record result"
+            }
+            _ => return None,
+        })
+    }
+    pub(super) fn overlay(&self, sheet: Sheet, docked: bool, cx: &Context<Self>) -> Div {
+        use Sheet::*;
+        let k = self.ink;
+        let title = match sheet {
+            Workspace => "Workspace",
+            Search => "Search",
+            NewTask => "New task",
+            Post => "Send note",
+            Automation => "New automation",
+            Task => "Task details",
+            Pair => "Connect an assistant",
+            Contact => "Agent details",
+            Revoke => "Revoke access",
+            Token => "Assistant added",
+            Note => "New memory",
+            Edit => "Edit memory",
+            Worker => "Add worker",
+            WorkerDetails => "Worker details",
+            Local => "Local worker",
+            Key => "Developer credential",
+            Filter if self.form.id == "memory" => "Search memory",
+            Filter => "Filter by agent",
+            Review => "Review request",
+            Shutdown => "Stop Core?",
+        };
+        let mut panel = col()
+            .occlude()
+            .h_full()
+            .w(px(if docked { 458. } else { 508. }))
+            .flex_none()
+            .bg(rgb(k.paper))
+            .border_l_1()
+            .border_color(rgb(k.rule))
+            .when(!docked, |d| d.shadow_lg())
+            .child(
+                row()
+                    .flex_none()
+                    .px(px(25.))
+                    .h(px(74.))
+                    .justify_between()
+                    .border_b_1()
+                    .border_color(rgb(k.rule))
+                    .child(label(title, k.text, 24.).font_family(SERIF))
+                    .child(self.small("x", Msg::Close, cx)),
+            )
+            .child(
+                col()
+                    .id(("sheet", self.form_epoch as usize))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p(px(27.))
+                    .child(self.sheet_body(sheet, cx).flex_none().w_full()),
+            );
+        if !self.error.is_empty() {
+            panel = panel.child(
+                label(self.error.clone(), k.red, 14.)
+                    .px(px(27.))
+                    .py(px(12.))
+                    .flex_none(),
+            )
+        }
+        let action = self.sheet_action(sheet);
+        if self.busy || action.is_some() {
+            panel = panel.child(
+                row()
+                    .h(px(73.))
+                    .flex_none()
+                    .justify_end()
+                    .border_t_1()
+                    .border_color(rgb(k.rule))
+                    .px(px(26.))
+                    .gap(px(10.))
+                    .when(self.busy, |d| d.child(label("Working…", k.muted, 14.)))
+                    .when(!self.busy, |d| {
+                        d.child(self.btn("Dismiss", Msg::Close, false, cx))
+                            .child(self.btn(action.unwrap_or_default(), Msg::Save, true, cx))
+                    }),
+            );
+        }
+        if docked {
+            return panel;
+        }
+        div()
+            .flex()
+            .justify_end()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(rgba(0x10191552))
+            .child(
+                div()
+                    .id("backdrop")
+                    .flex_1()
+                    .h_full()
+                    .when(sheet != Token, |d| {
+                        d.on_click(cx.listener(|ui, _, w, cx| ui.dispatch(Msg::Close, w, cx)))
+                    }),
+            )
+            .child(panel)
+    }
+}

@@ -1,0 +1,149 @@
+//! Render the gateway integration fixture directly from GPUI's scene.
+//! These tests use a hidden window so the images don't depend on desktop state.
+use super::*;
+use std::path::Path;
+
+pub fn render_test(runtime: Handle, cx: &mut App) {
+    let home = std::env::var_os("ENGRAM_HOME").expect("run through tests/gateway.mjs");
+    assert!(
+        Path::new(&home)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("engram-inbox-")
+    );
+    let data = runtime
+        .block_on(client::call("local", Command::Snapshot))
+        .unwrap();
+    let job = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1290.), px(836.)),
+                cx,
+            ))),
+            show: false,
+            focus: false,
+            ..Default::default()
+        },
+        move |window, cx| {
+            cx.new(|cx| {
+                let mut ui = Ui::initial(runtime, window, cx);
+                ui.data = data;
+                ui.ink = Ink::new(false);
+                ui
+            })
+        },
+    );
+    cx.spawn(async move |cx| {
+        let handle = job.await.expect("create render target");
+        // Hidden Win32 windows defer their placement until shown.
+        handle
+            .update(cx, |_, w, _| w.resize(size(px(1290.), px(836.))))
+            .unwrap();
+        cx.background_executor()
+            .timer(Duration::from_millis(350))
+            .await;
+        cx.update(|cx| {
+            std::fs::create_dir_all("target/visual").unwrap();
+            let render = |file: &str, cx: &mut App| {
+                cx.update_window(handle.into(), |_, w, cx| {
+                    w.refresh();
+                    w.draw(cx).clear(cx);
+                    let frame = w.render_to_image().expect("GPU readback failed");
+                    assert!(
+                        frame.width() >= 820 && frame.height() >= 580,
+                        "Invalid size for {file}"
+                    );
+                    assert!(frame.pixels().any(|p| p != frame.get_pixel(0, 0)));
+                    frame.save(format!("target/visual/{file}.png")).unwrap();
+                })
+                .unwrap();
+            };
+            let show = |page: Page, sheet: Option<(Sheet, &str)>, cx: &mut App| {
+                handle
+                    .update(cx, |ui, w, cx| {
+                        ui.dismiss();
+                        ui.page = page;
+                        if let Some((s, id)) = sheet {
+                            ui.open_form(s, id.into(), w, cx);
+                        }
+                        cx.notify();
+                    })
+                    .unwrap();
+            };
+            let tasks = handle.read(cx).unwrap().data["tasks"]
+                .as_array()
+                .unwrap()
+                .clone();
+            if tasks.is_empty() {
+                render("welcome", cx);
+                handle
+                    .update(cx, |ui, _, cx| {
+                        ui.ink = Ink::new(true);
+                        cx.notify()
+                    })
+                    .unwrap();
+                render("welcome-dark", cx);
+                show(Page::Workers, Some((Sheet::Local, "ollama")), cx);
+                render("local-worker", cx);
+                show(Page::Gateway, None, cx);
+                handle.update(cx, |ui, _, cx| ui.gateway_form(cx)).unwrap();
+                render("gateway", cx);
+                show(Page::Agents, Some((Sheet::Pair, "muse")), cx);
+                render("manual", cx);
+            } else if tasks.len() == 1 {
+                show(Page::Tasks, None, cx);
+                render("running-task", cx);
+            } else {
+                for (page, file) in [
+                    (Page::Tasks, "overview"),
+                    (Page::Inbox, "inbox"),
+                    (Page::Team, "team"),
+                    (Page::Agents, "personal-agents"),
+                    (Page::Settings, "settings"),
+                    (Page::Memory, "memory"),
+                    (Page::Approvals, "approvals"),
+                    (Page::Rules, "rules"),
+                ] {
+                    show(page, None, cx);
+                    render(file, cx);
+                }
+                show(Page::Tasks, Some((Sheet::NewTask, "")), cx);
+                render("new-task", cx);
+                handle
+                    .update(cx, |ui, w, cx| ui.dispatch(Msg::Expand("agent"), w, cx))
+                    .unwrap();
+                render("assignee", cx);
+                show(Page::Tasks, Some((Sheet::Search, "")), cx);
+                render("search", cx);
+                show(Page::Tasks, None, cx);
+                handle
+                    .update(cx, |ui, _, cx| {
+                        let id =
+                            string(tasks.iter().find(|t| !t["parent"].is_null()).unwrap(), "id")
+                                .to_owned();
+                        ui.form.extra = ui
+                            .runtime
+                            .block_on(client::inspect("local", id.clone()))
+                            .unwrap();
+                        ui.form.id = id;
+                        ui.sheet = Some(Sheet::Task);
+                        cx.notify();
+                    })
+                    .unwrap();
+                render("task-detail", cx);
+                show(Page::Agents, None, cx);
+                handle
+                    .update(cx, |ui, w, cx| {
+                        let id = string(&ui.data["connections"][0], "agent").to_owned();
+                        ui.open_form(Sheet::Contact, id, w, cx);
+                    })
+                    .unwrap();
+                render("permissions", cx);
+            }
+            cx.quit();
+        });
+    })
+    .detach();
+}

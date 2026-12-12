@@ -2,7 +2,7 @@
 
 | Milestone | Available | Still to validate or build |
 | --- | --- | --- |
-| 1. Foundation | Rust workspace, independent daemon, typed authenticated IPC, Tauri host, CLI, migrations, portable Windows build | Run platform CI, validate login integration on clean OS accounts, sign native installers |
+| 1. Foundation | Rust workspace, independent daemon, typed authenticated IPC, native GPUI desktop, CLI, migrations, portable Windows build | Run platform CI, validate login integration on clean OS accounts, sign native installers |
 | 2. Execution | Agent registration, pausing, task progress, durable state, cancellation, failures, retries and review | Expand queue history with pagination, add worker health probes |
 | 3. Collaboration | Handoffs, internal discussions, task references, FTS5 memory, revisions, review and workspace isolation | User-created workspaces, team policies, artifact storage, semantic indexing and proposed edits to existing records |
 | 4. MCP | 13 scoped gateway tools over HTTP and stdio, durable inboxes and leases, manual handoff, nine legacy stdio tools | Hosted OAuth tests, signed Poppy sessions, approved live personal accounts and routine verification |

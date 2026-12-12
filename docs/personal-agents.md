@@ -2,7 +2,7 @@
 
 An existing assistant calls Engram as a tool. Engram owns an inbox for that assistant, keeps a history of shared work and can pass one result to the next assignee. The assistant decides when it runs. **API Workers** separately creates workers for direct calls to models and local servers. A developer key never signs in to a personal assistant.
 
-![Personal assistant setup and two simulated connections](personal-agents.jpg)
+![Personal assistant setup and two simulated connections](personal-agents.png)
 
 ## What has been verified
 
@@ -25,9 +25,9 @@ The table summarizes the provider documentation reviewed in December 2026. **Ava
 
 1. Use **Personal**. **Demo studio** is isolated. Start locally with **Connections → Start gateway**. For a cloud assistant arrange a [trusted HTTPS endpoint](gateway.md) first. A browser on your PC reaching localhost proves nothing about cloud access.
 2. In **Personal Agents**, pick the platform and a distinct name. Start with inbox and task permissions. Grant messaging, shared memory search or memory proposals only when needed. An OAuth binding needs the issuer, subject and client ID from the configured authorization service. A client that dynamically registers might need to authorize first, then retry after binding. Never paste an assistant password, browser cookie or model API key into the wizard.
-3. In the provider, add the endpoint ending in `/mcp`. Then open the assistant in Engram, choose **Test connection** and use the supplied instructions in the intended assistant. Confirm discovery in the client. The test waits for fresh `engram.agent.get_capabilities` and `engram.inbox.list` calls. A cached tool list can predate this test.
+3. In the provider, add the endpoint ending in `/mcp`. Then open the assistant in Engram, choose **Start test** and use the supplied instructions in the intended assistant. Confirm discovery in the client. The test waits for fresh `engram.agent.get_capabilities` and `engram.inbox.list` calls. A cached tool list can predate this test.
 4. Ask the assistant to call `engram.agent.register` with its actual supported operations. Registration records a declaration only. Assign a synthetic task with **New task**. Ask the assistant to list, claim and return its result. Confirm the result and sender in **Agent Inbox**. Record which actions required a human click.
-5. Only after that succeeds, assign a second assistant under **Hand off result to**. The owner authorizes sharing the predecessor report by selecting the recipient. A queued task remains there until picked up. Use **Team Collaboration** to inspect handoffs, dependencies and approval requests.
+5. Only after that succeeds, assign a second assistant under **Send the result for review**. The owner authorizes sharing the predecessor report by selecting the recipient. A queued task remains there until picked up. Use **Team activity** to inspect handoffs, dependencies and approval requests.
 
 ## ChatGPT Dot
 
@@ -66,4 +66,4 @@ Configured means a local identity exists. Authenticated means a credential was a
 
 **Revoke access** immediately blocks further calls, cancels unfinished assignments and disables that connection’s automations. History stays in SQLite. Revoke the grant in the upstream provider and authorization server as well. Remove a compromised bearer credential from every client. Previously shared material cannot be recalled.
 
-![Inbox records from the two-client acceptance run](inbox.jpg)
+![Inbox records from the two-client acceptance run](inbox.png)

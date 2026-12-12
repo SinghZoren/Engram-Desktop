@@ -1,5 +1,5 @@
 [package]
-name = "engram-desktop"
+name = "engram-tauri"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

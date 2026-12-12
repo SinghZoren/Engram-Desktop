@@ -21,7 +21,7 @@ Declare only implemented operations in agents.rs. Validate identifiers, gate net
 
 Open **API Workers**, choose a runtime and enter a unique worker name. Start the service separately. Select **Find models** to query the catalog or enter the model identifier manually. A saved worker is configured. Its first approved task tests actual inference. Local protocol fixtures passed. No installed model was invoked.
 
-![Local worker form](local-worker.jpg)
+![Local worker form](local-worker.png)
 
 | Preset | Default port | What to supply |
 | --- | ---: | --- |

@@ -1,26 +1,39 @@
 # Development
 
-Work from the workspace root. Rust 1.90.0, Node 24.13.1 and pnpm 10.28.2 were used on Windows. Cargo's compatibility resolver selected Tauri 2.12.7 and SQLx 0.8.6. Commit both lockfiles. Development uses [Tauri with Vite](https://v2.tauri.app/start/frontend/vite/) and the [shadcn/ui Vite pattern](https://ui.shadcn.com/docs/installation/vite) with local components, Radix primitives, Tailwind 4 and Lucide.
+Work from the repository root. The pinned Rust toolchain builds the desktop, Core, command line client and both MCP processes. Install the [platform prerequisites](install.md) first.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm dev
+cargo build --locked
+cargo run --locked -p engram-desktop
 ```
 
-Vite binds only to 127.0.0.1 port 1420. Launch through Tauri to enable native commands. A browser tab alone cannot connect. The root script builds the daemon, gateway and CLI first. A running daemon locks its binary on Windows, so stop it before rebuilding. For headless iteration use `pnpm daemon` and `pnpm cli status` in separate terminals.
+The [GPUI](https://gpui.rs/) window lives under `apps/native`. The desktop locates the daemon next to itself. Stop a running copy before replacing its executable on Windows. Set `ENGRAM_HOME` to a temporary directory to test a fresh workspace. For headless development run `cargo run -p engram-daemon` and `cargo run -p engram-cli -- status` in separate terminals.
 
 ## Verification
 
 ```sh
-pnpm check
-pnpm test
-pnpm build
 cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked
 node tests/headless.mjs
 node tests/gateway.mjs
 ```
+
+Run the integration clients using Node 24. Add `--walkthrough` to the gateway test for an interactive desktop pass through onboarding, a running assignment and a completed handoff. Check the inspector in each window and close it to advance.
+
+### Visual checks on Windows
+
+The render test replays the same walkthrough through hidden GPUI windows. It reads the GPU output directly into `target/visual`, checks for empty or undersized frames and uses the isolated gateway data. Run it on a machine with a graphics driver.
+
+```sh
+cargo build --locked --features engram-desktop/visual-tests
+node tests/gateway.mjs --render-test
+```
+
+Inspect those PNGs before replacing documentation images. The feature is disabled in normal builds.
+
+### Integration coverage
 
 The legacy Node integration client uses a new temporary data directory. It attempts an incorrect authentication proof and a duplicate daemon, exercises all nine MCP tools, verifies scope, runs a real simulated handoff and restarts Core. A rejection warning is expected. Network tests use an ephemeral Axum server on loopback. No external provider requests are needed.
 
@@ -32,4 +45,6 @@ Append numbered migrations under migrations/. Existing databases validate checks
 
 ## Build variants
 
-`pnpm build` embeds the UI in debug binaries and `pnpm release` produces optimized binaries under target/release. Keep the five executables together for a portable distribution. Plain `cargo build` without the custom-protocol feature expects a running Vite server for the dashboard. Native installers are not produced.
+`cargo build --locked --release` produces five portable executables under `target/release`. Keep them together. Native input adapts the [GPUI example](../apps/native/GPUI-LICENSE). Interface icons use [Lucide](../apps/native/LUCIDE-LICENSE).
+
+The older React and Tauri client is optional. Install Node 24, pnpm 10.28.2 and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), then run `pnpm install --frozen-lockfile`. Use `pnpm dev:tauri` for development, `pnpm test:tauri` for frontend checks and `pnpm build:tauri` for the alternate `engram-tauri` executable. It uses the same authenticated Core protocol and data directory.

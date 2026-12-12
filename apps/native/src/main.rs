@@ -1,0 +1,537 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod catalog;
+mod client;
+mod forms;
+mod input;
+mod pages;
+mod style;
+#[cfg(feature = "visual-tests")]
+mod visual;
+
+use catalog::*;
+use catalog::{list, name, state};
+use chrono::Utc;
+use engram_protocol::Command;
+use gpui::{prelude::*, *};
+use input::TextInput;
+use serde_json::Value;
+use std::{collections::HashMap, time::Duration};
+use style::*;
+use style::{col, icon, key, label, row};
+use tokio::runtime::Handle;
+use uuid::Uuid;
+
+fn main() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("start local IPC runtime");
+    let handle = runtime.handle().clone();
+    gpui_platform::application().run(move |cx| {
+        input::bind(cx);
+        if std::env::args().any(|a| a == "--render-test") {
+            #[cfg(feature = "visual-tests")]
+            {
+                visual::render_test(handle, cx);
+                return;
+            }
+            #[cfg(not(feature = "visual-tests"))]
+            panic!("Rebuild with --features visual-tests");
+        }
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit()
+            }
+        })
+        .detach();
+        let bounds = Bounds::centered(None, size(px(1290.), px(836.)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(820.), px(580.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Engram".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            move |window, cx| {
+                cx.activate(true);
+                cx.new(|cx| Ui::new(handle, window, cx))
+            },
+        )
+        .detach_and_log_err(cx);
+    });
+    runtime.shutdown_timeout(Duration::from_millis(250));
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Sheet {
+    Workspace,
+    Search,
+    NewTask,
+    Task,
+    Post,
+    Pair,
+    Contact,
+    Revoke,
+    Token,
+    Worker,
+    Local,
+    WorkerDetails,
+    Key,
+    Note,
+    Edit,
+    Automation,
+    Review,
+    Shutdown,
+    Filter,
+}
+#[derive(Clone)]
+enum Msg {
+    Go(Page),
+    Open(Sheet, String),
+    Close,
+    Switch(&'static str),
+    Theme,
+    Collapse,
+    Run(Command),
+    Save,
+    Filter(&'static str),
+    Select(&'static str, String),
+    Expand(&'static str),
+    Toggle(&'static str),
+    Copy(String),
+    Probe,
+    Models,
+    Bridge(&'static str),
+    Restart,
+    MemorySearch,
+    ClearSearch,
+}
+fn open(sheet: Sheet, id: &str) -> Msg {
+    Msg::Open(sheet, id.into())
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Reply {
+    Save,
+    Pair,
+    Models,
+    History,
+    Details,
+    Gateway,
+    Startup,
+    Stop,
+    Search,
+}
+
+#[derive(Default)]
+struct Form {
+    fields: HashMap<&'static str, Entity<TextInput>>,
+    values: HashMap<&'static str, String>,
+    toggles: Vec<&'static str>,
+    expanded: Option<&'static str>,
+    key: String,
+    id: String,
+    extra: Value,
+    probe: i64,
+}
+impl Form {
+    fn val(&self, key: &str) -> &str {
+        self.values.get(key).map_or("", String::as_str)
+    }
+    fn get(&self, key: &str, cx: &App) -> String {
+        self.fields.get(key).map_or_else(
+            || self.val(key).to_owned(),
+            |f| f.read(cx).content.trim().to_owned(),
+        )
+    }
+    fn has(&self, key: &str) -> bool {
+        self.toggles.contains(&key)
+    }
+}
+
+struct Ui {
+    runtime: Handle,
+    watcher: Option<tokio::task::AbortHandle>,
+    epoch: u64,
+    workspace: &'static str,
+    page: Page,
+    filter: &'static str,
+    agent_filter: String,
+    focus: FocusHandle,
+    ink: Ink,
+    mini: bool,
+    data: Value,
+    sheet: Option<Sheet>,
+    form: Form,
+    form_epoch: u64,
+    offline: String,
+    error: String,
+    busy: bool,
+    notice: String,
+    gateway: Value,
+    startup: Option<bool>,
+    memory_results: Option<Vec<Value>>,
+    port: String,
+    origin: String,
+}
+impl Ui {
+    fn initial(runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        Self {
+            runtime,
+            watcher: None,
+            epoch: 0,
+            workspace: "local",
+            page: Page::Agents,
+            filter: "All",
+            agent_filter: String::new(),
+            focus,
+            ink: Ink::new(theme_file().is_some_and(|p| p.exists())),
+            mini: false,
+            data: Value::Null,
+            sheet: None,
+            form: Form::default(),
+            form_epoch: 0,
+            offline: String::new(),
+            error: String::new(),
+            busy: false,
+            notice: String::new(),
+            gateway: Value::Null,
+            startup: None,
+            memory_results: None,
+            port: "42731".into(),
+            origin: String::new(),
+        }
+    }
+    fn new(runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::initial(runtime, window, cx);
+        this.connect("local", cx);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(30))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        this
+    }
+    fn connect(&mut self, ws: &'static str, cx: &mut Context<Self>) {
+        if let Some(task) = self.watcher.take() {
+            task.abort()
+        }
+        self.workspace = ws;
+        self.epoch += 1;
+        let epoch = self.epoch;
+        self.data = Value::Null;
+        self.offline.clear();
+        self.notice.clear();
+        self.error.clear();
+        self.page = if ws == "demo" {
+            Page::Tasks
+        } else {
+            Page::Agents
+        };
+        self.filter = "All";
+        self.agent_filter.clear();
+        self.gateway = Value::Null;
+        self.memory_results = None;
+        self.startup = None;
+        let (send, recv) = async_channel::bounded(2);
+        let job = self.runtime.spawn(client::observe(ws, send));
+        self.watcher = Some(job.abort_handle());
+        cx.spawn(async move |this, cx| {
+            while let Ok(data) = recv.recv().await {
+                let _ = this.update(cx, |app, cx| {
+                    if app.epoch == epoch {
+                        if app.data.is_null() && ws == "local" && !list(&data, "tasks").is_empty() {
+                            app.page = Page::Tasks;
+                        }
+                        app.data = data;
+                        app.memory_results = None;
+                        cx.notify();
+                    }
+                });
+            }
+            if let Ok(Err(error)) = job.await {
+                let _ = this.update(cx, |app, cx| {
+                    if app.epoch == epoch {
+                        app.offline = error.to_string();
+                        app.data = Value::Null;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+    fn toast(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.notice = text.to_owned();
+        let note = self.notice.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            let _ = this.update(cx, |app, cx| {
+                if app.notice == note {
+                    app.notice.clear();
+                    cx.notify()
+                }
+            });
+        })
+        .detach();
+    }
+    fn dismiss(&mut self) {
+        self.sheet = None;
+        self.form = Form::default();
+        self.form_epoch += 1;
+        self.error.clear();
+    }
+    fn call(&mut self, cmd: Command, reply: Reply, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.error.clear();
+        let ws = self.workspace;
+        let epoch = self.epoch;
+        let form_epoch = self.form_epoch;
+        let task = self.runtime.spawn(async move {
+            if let Command::Get { id } = cmd {
+                client::inspect(ws, id).await
+            } else {
+                client::call(ws, cmd).await
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.map_err(|e| e.to_string()));
+            let _ = this.update(cx, |app, cx| {
+                app.busy = false;
+                cx.notify();
+                if app.epoch != epoch {
+                    return;
+                }
+                if form_epoch != app.form_epoch
+                    && !matches!(reply, Reply::Startup | Reply::Gateway | Reply::Stop)
+                {
+                    return;
+                }
+                let value = match result {
+                    Ok(v) => v,
+                    Err(e) => {
+                        app.error = e;
+                        return;
+                    }
+                };
+                match reply {
+                    Reply::Save => {
+                        app.dismiss();
+                        if app.page == Page::Gateway {
+                            app.gateway_form(cx)
+                        }
+                        app.toast("Saved", cx)
+                    }
+                    Reply::Pair => {
+                        let platform = app.form.id.clone();
+                        let mode = app.form.val("mode").to_owned();
+                        app.dismiss();
+                        app.sheet = Some(Sheet::Token);
+                        app.form.values.insert("platform", platform);
+                        app.form.values.insert("mode", mode);
+                        app.form.id = string(&value, "id").to_owned();
+                        app.form.extra = value;
+                    }
+                    Reply::Models => {
+                        if value.as_array().is_some_and(Vec::is_empty) {
+                            app.error =
+                                "The server returned no models. Enter an ID manually.".into();
+                        }
+                        app.form.extra = value;
+                    }
+                    Reply::History | Reply::Details => app.form.extra = value,
+                    Reply::Gateway => {
+                        if let Some(port) = value["port"].as_u64() {
+                            app.port = port.to_string();
+                        }
+                        app.gateway = value;
+                        if app.page == Page::Gateway && app.sheet.is_none() {
+                            app.gateway_form(cx)
+                        }
+                    }
+                    Reply::Startup => app.startup = value.as_bool(),
+                    Reply::Stop => {
+                        app.dismiss();
+                        app.offline = "Core stopped".into();
+                        app.data = Value::Null;
+                    }
+                    Reply::Search => {
+                        app.dismiss();
+                        app.memory_results = value.as_array().cloned();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+    fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.dismiss();
+        self.page = page;
+        self.filter = "All";
+        self.agent_filter.clear();
+        self.memory_results = None;
+        if self.workspace == "local" {
+            if page == Page::Gateway {
+                self.gateway_form(cx);
+                self.bridge("detect", cx)
+            } else if page == Page::Settings {
+                self.call(Command::Startup { enabled: None }, Reply::Startup, cx)
+            }
+        }
+    }
+    fn dispatch(&mut self, msg: Msg, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy && !matches!(msg, Msg::Copy(_) | Msg::Collapse | Msg::Theme) {
+            return;
+        }
+        match msg {
+            Msg::Go(page) => {
+                self.focus.focus(w, cx);
+                self.go(page, cx)
+            }
+            Msg::Switch(ws) => {
+                self.dismiss();
+                self.focus.focus(w, cx);
+                self.connect(ws, cx);
+            }
+            Msg::Restart => self.connect(self.workspace, cx),
+            Msg::Close => {
+                self.dismiss();
+                self.focus.focus(w, cx);
+                if self.page == Page::Gateway {
+                    self.gateway_form(cx)
+                }
+            }
+            Msg::Theme => {
+                self.ink = Ink::new(!self.ink.dark);
+                if let Some(path) = theme_file() {
+                    if self.ink.dark {
+                        let _ = std::fs::write(path, b"dark");
+                    } else {
+                        let _ = std::fs::remove_file(path);
+                    }
+                }
+            }
+            Msg::Collapse => self.mini = !self.mini,
+            Msg::Run(cmd) => {
+                let r = match cmd {
+                    Command::Startup { .. } => Reply::Startup,
+                    Command::Shutdown => Reply::Stop,
+                    _ => Reply::Save,
+                };
+                self.call(cmd, r, cx)
+            }
+            Msg::Open(sheet, id) => self.open_form(sheet, id, w, cx),
+            Msg::Copy(value) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(value));
+                self.toast("Copied to clipboard", cx)
+            }
+            Msg::Save => {
+                if let Err(e) = self.submit(cx) {
+                    self.error = e.to_string()
+                }
+            }
+            Msg::Expand(key) => {
+                self.form.expanded = if self.form.expanded == Some(key) {
+                    None
+                } else {
+                    Some(key)
+                }
+            }
+            Msg::Select(k, v) => {
+                if k == "model" {
+                    self.field("model", &v, "Model ID", cx);
+                    self.form.extra = Value::Null;
+                } else if k == "agent_filter" {
+                    self.agent_filter = v;
+                    self.dismiss();
+                } else {
+                    if k == "agent" && self.form.val("then") == v {
+                        self.form.values.remove("then");
+                    }
+                    self.form.values.insert(k, v);
+                    self.form.expanded = None;
+                }
+            }
+            Msg::Toggle(key) => {
+                if self.form.has(key) {
+                    self.form.toggles.retain(|k| *k != key);
+                } else {
+                    self.form.toggles.push(key)
+                }
+            }
+            Msg::Filter(s) => {
+                self.filter = s;
+                if self.sheet == Some(Sheet::Task) {
+                    self.dismiss();
+                    self.focus.focus(w, cx)
+                }
+            }
+            Msg::Probe => self.form.probe = Utc::now().timestamp_millis(),
+            Msg::Bridge(action) => self.bridge(action, cx),
+            Msg::Models => self.discover(cx),
+            Msg::MemorySearch => self.open_form(Sheet::Filter, "memory".into(), w, cx),
+            Msg::ClearSearch => self.memory_results = None,
+        }
+        cx.notify();
+    }
+    fn keyboard(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        let key = e.keystroke.key.as_str();
+        let m = e.keystroke.modifiers;
+        if key == "escape" && self.sheet.is_some() {
+            self.dispatch(Msg::Close, w, cx);
+            return;
+        }
+        if key == "tab" {
+            if m.shift {
+                w.focus_prev(cx)
+            } else {
+                w.focus_next(cx)
+            }
+            return;
+        }
+        if !m.control && !m.platform {
+            return;
+        }
+        if self.sheet.is_some() {
+            if key == "enter" {
+                self.dispatch(Msg::Save, w, cx)
+            }
+            return;
+        }
+        let msg = match key {
+            "k" => open(Sheet::Search, ""),
+            "n" => open(Sheet::NewTask, ""),
+            "b" => Msg::Collapse,
+            "," => Msg::Go(Page::Settings),
+            _ => {
+                if let Some(i) = key.parse::<usize>().ok().filter(|i| (1..=9).contains(i)) {
+                    Msg::Go(PAGES[i - 1].0)
+                } else {
+                    return;
+                }
+            }
+        };
+        self.dispatch(msg, w, cx)
+    }
+}
+fn theme_file() -> Option<std::path::PathBuf> {
+    Some(engram_protocol::data_dir().ok()?.join("desktop-dark"))
+}
