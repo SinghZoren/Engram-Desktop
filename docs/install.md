@@ -60,7 +60,7 @@ Type `engram --workspace demo` to try the shell with sample data. In either work
 | Check the vault location | `/status` |
 | Show commands or leave the shell | `/help` or `/exit`. Core stays running. |
 
-In Personal, `/connect Muse` creates a scoped MCP bearer key after you confirm in a private terminal. It grants inbox, messaging, shared search and proposal access. Task permissions stay off. Save the key immediately and use the assistant’s secure connector form. [Configure the gateway and verify tool calls](personal-agents.md#pair-and-verify) to finish connecting. Use the desktop for OAuth or different permissions.
+In Personal, `/connect Muse` creates a scoped MCP bearer key after you confirm in a private terminal. It grants inbox, messaging, shared search and proposal access. Task permissions stay off. Save the key immediately in a password manager. Use the raw key for a Bearer token field or `x-api-key`. Use `Bearer ` followed by the key for a manual Authorization header. See [which value to paste](authentication.md#which-value-do-i-paste). [Configure the gateway and verify tool calls](personal-agents.md#pair-and-verify) to finish connecting. Use the desktop for OAuth or different permissions. To replace a revoked assistant, reuse its name with `/connect` or choose **Agents → Revoked access → Reconnect**. This creates a fresh inbox.
 
 ### Use scripts
 

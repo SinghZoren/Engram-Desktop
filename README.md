@@ -45,7 +45,7 @@ cargo run --locked -p engram-desktop
 
 1. **Try it offline.** Select **Try demo** to explore a separate workspace with sample notes and messages. No account or API key required.
 2. **Choose your drive.** In **Personal**, open **Settings → Vault location → Change folder** to [move your vault](docs/install.md#choose-where-the-vault-lives).
-3. **Connect an assistant.** Open **More → Connections** for the built-in setup guide. Choose [Cloudflare Tunnel, ngrok or a custom domain](docs/custom-domain.md) for cloud access, then pair each assistant on the hub.
+3. **Connect an assistant.** Open **More → Connections** for the built-in setup guide. Choose [Cloudflare Tunnel, ngrok or a custom domain](docs/custom-domain.md) for cloud access. In **Agents**, pick a service and expand **Bearer key setup guide** for exact steps. [Compare keys and OAuth](docs/authentication.md).
 
 <p align="center">
   <a href="docs/vault-dark.png"><img width="49%" src="docs/vault-dark.png" alt="Vault with an approved caption preference and a private note"></a>
@@ -54,7 +54,7 @@ cargo run --locked -p engram-desktop
   <sub>Simulated MCP clients in the desktop app. Live connector support depends on your provider and account.</sub>
 </p>
 
-[ChatGPT Dot](docs/personal-agents.md#chatgpt-dot) · [Claude Duet](docs/personal-agents.md#claude-duet) · [Grok Bot](docs/personal-agents.md#grok-bot) · [Meta Muse](docs/personal-agents.md#meta-muse) · [Ollama, LM Studio and OpenClaw](docs/providers.md)
+[ChatGPT Dot](docs/personal-agents.md#chatgpt-dot) · [Claude Duet](docs/personal-agents.md#claude-duet) · [Grok Bot](docs/personal-agents.md#grok-bot) · [Meta Muse](docs/personal-agents.md#meta-muse) · [Custom MCP](docs/personal-agents.md#custom-mcp-client) · [Local models and API workers](docs/providers.md)
 
 ## Terminal
 

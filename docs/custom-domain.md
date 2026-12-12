@@ -18,7 +18,7 @@ Open **Personal → More → Connections**. Under **Cloud setup**, choose **one*
 
 ![Engram Connections with a copyable Service URL and the Cloudflare Tunnel guide](gateway.png)
 
-The examples use a **Bearer key**. If a client requires OAuth, follow the [OAuth and discovery instructions](gateway.md#hosted-or-proxied-https). The single-path rules below block OAuth discovery. Tunnel operators that terminate HTTPS can see requests and credentials in transit. Keep request capture off and test with sample notes.
+The examples use a **Bearer key**. If a client requires OAuth, follow the [OAuth and discovery instructions](authentication.md#oauth-setup). The single-path rules below block OAuth discovery. Tunnel operators that terminate HTTPS can see requests and credentials in transit. Keep request capture off and test with sample notes.
 
 ## Cloudflare Tunnel
 
@@ -54,7 +54,7 @@ The examples use a **Bearer key**. If a client requires OAuth, follow the [OAuth
 
 1. Add an unused hostname such as `engram.example.com` to your tunnel or HTTPS proxy. Check custom hostname support and pricing with that provider.
 2. In the DNS service that manages your domain, create the record your provider gives you. For a CNAME, use `engram` for the name and the supplied target hostname for the value. Leave out the protocol, port and path. Wait for DNS verification and a valid certificate.
-3. On the computer running Engram, forward `/mcp` to the copied **Service URL**. Preserve the path, public Host and Authorization header. Keep `/health`, local IPC and the database private. See the [reverse proxy example](gateway.md#hosted-or-proxied-https).
+3. On the computer running Engram, forward `/mcp` to the copied **Service URL**. Preserve the path, public Host and the selected credential header (`Authorization` or `x-api-key`). Keep `/health`, local IPC and the database private. See the [reverse proxy example](gateway.md#hosted-or-proxied-https).
 4. Set **Public origin for the next start** to `https://engram.example.com` and start or restart the gateway. DNS alone cannot route traffic to a laptop’s loopback address.
 
 ## Verify the connection
@@ -74,7 +74,7 @@ curl -i https://engram.example.com/health
 | POST returns 404 | Check the exact path `/mcp` without a trailing slash. Opening a link in a browser sends a GET instead of a POST. |
 | Offline or 502 | Check that Core, the gateway and the tunnel are running on the same machine and using the same port. |
 
-In **Agents**, choose an assistant, grant only the permissions it needs and create a **separate key for each assistant**. They can share the same public MCP URL. Enter the key in the client’s secure Bearer credential field. Keep keys out of chats, screenshots and URLs.
+In **Agents**, choose an assistant, grant only the permissions it needs and create a **separate key for each assistant**. They can share the same public MCP URL. Check [which value goes in the client’s credential field](authentication.md#which-value-do-i-paste). If Claude blocks `authorization`, see [the Claude steps](personal-agents.md#claude-duet). Keep keys out of chats, screenshots and URLs.
 
 Use **Setup and connection test → Start test → Copy test prompt**. Send the prompt to that assistant and confirm fresh capability and inbox calls in Engram. See [assistant-specific instructions](personal-agents.md).
 

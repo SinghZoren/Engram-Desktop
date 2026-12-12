@@ -2,6 +2,8 @@
 
 The Rust `engram-gateway` executable exposes thirteen tools through the [official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk). It has a separate signed local IPC role. The daemon rechecks the authenticated identity, workspace and operation grant inside each database transaction. The public interface has no owner commands. The optional [legacy stdio bridge](mcp.md) has different privileges and must never be proxied to remote clients.
 
+Start with the [assistant walkthroughs](personal-agents.md) or [credential and OAuth guide](authentication.md). This page describes the server.
+
 ## Local setup
 
 Open **More → Connections** in Personal, choose a port and start the gateway. Check status shows the loopback response. Only a gateway launched by this daemon can be stopped from the desktop. For terminal operation, start `engram-daemon` and use the following in a second shell with the binary directory on PATH.
@@ -16,6 +18,8 @@ engram personal inbox
 
 Each token command writes JSON containing a new ID and secret to the terminal once. Avoid shell transcripts, shared terminals and screenshots. The desktop wizard is preferable for interactive setup. Put each credential in a different secure client configuration. Use `http://127.0.0.1:42731/mcp` with `Authorization: Bearer <token>`, JSON requests and `Accept: application/json, text/event-stream`. Use the exact host and port. The transport is stateless, POST-only and returns JSON. Client-side reconnects need no saved HTTP session. Browser-originated MCP calls are rejected. Compatible local clients can instead run `engram-gateway --stdio` with `ENGRAM_ACCESS_TOKEN` injected into the client process and the same `ENGRAM_HOME` as Core.
 
+For clients that reserve Authorization, send a single `x-api-key` header containing the raw Engram key instead. The local `/health` response reports `api_key_header: true` on supported gateways. Both forms use the same permissions, limits and revocation. Duplicate credentials or both headers together return 401. OAuth access tokens always use Authorization. Never log either header.
+
 Use `engram personal revoke AGENT_ID` to revoke immediately and `engram personal gateway stop` to stop the managed listener. In standalone service mode start `engram-gateway` directly after Core and set `ENGRAM_GATEWAY_PORT` if different from 42731. The process watches the daemon session and exits on shutdown or replacement. Restart the gateway alongside Core. Persistent inboxes and unexpired leases survive both process restarts.
 
 ## Hosted or proxied HTTPS
@@ -27,7 +31,7 @@ Use `engram personal revoke AGENT_ID` to revoke immediately and `engram personal
 No public listener, DNS registration or tunnel is created for you. This preview has had local tests only. Before exposing real data, review the tunnel operator, ingress policy, transport, quotas, retention and OAuth configuration.
 
 1. Keep the daemon socket, session files, database and gateway loopback port private. Configure the TLS service with a domain you control and a valid certificate. Set `ENGRAM_PUBLIC_URL=https://agents.example.org` in the gateway service environment or enter the origin in **More → Connections → Public origin for the next start**. This value changes the accepted MCP Host and advertised URL. It never opens a firewall port.
-2. Proxy only the MCP and discovery paths. Preserve the external Host and Authorization headers. Disable logging of credentials, query strings and bodies, disable caching and configure ingress limits. Exclude `/health`. Reject unexpected origins. For example, this Caddyfile assumes the default port and an existing TLS-capable host. Leave the Poppy path out until explicitly testing discovery.
+2. Proxy only the MCP and discovery paths. Preserve the external Host and the chosen credential header (`Authorization` or `x-api-key`). Disable logging of credentials, query strings and bodies, disable caching and configure ingress limits. Exclude `/health`. Reject unexpected origins. For example, this Caddyfile assumes the default port and an existing TLS-capable host. Leave the Poppy path out until explicitly testing discovery.
 
 ```caddyfile
 agents.example.org {
@@ -41,7 +45,7 @@ agents.example.org {
 
 3. For an assistant that supports bearer credentials, use its unique key from **Agents** in the secure connector form. Verify access from that assistant. The rest of this section covers optional OAuth and discovery.
 
-For OAuth use an external authorization server. Engram is the protected resource. The server handles user sign-in, consent, OAuth authorization code with PKCE, client registration appropriate to the assistant, refresh and revocation. Configure resource indicators, issue scope `engram` and target audience `https://agents.example.org/mcp`. The external service must provide [RFC 7662 introspection](https://www.rfc-editor.org/rfc/rfc7662) over HTTPS with a confidential client authenticated using HTTP Basic. This implementation follows the [MCP authorization model](https://modelcontextprotocol.io/specification/latest/basic/authorization). It does not supply an identity provider.
+For [step-by-step OAuth setup](authentication.md#oauth-setup) use an external authorization server. Engram is the protected resource. The server handles user sign-in, consent, OAuth authorization code with PKCE, client registration appropriate to the assistant, refresh and revocation. Configure resource indicators, issue scope `engram` and target audience `https://agents.example.org/mcp`. The external service must provide [RFC 7662 introspection](https://www.rfc-editor.org/rfc/rfc7662) over HTTPS with a confidential client authenticated using HTTP Basic. This implementation follows the [MCP authorization model](https://modelcontextprotocol.io/specification/latest/basic/authorization). It does not supply an identity provider.
 
 | Service environment | Purpose |
 | --- | --- |
