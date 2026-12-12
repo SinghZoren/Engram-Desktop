@@ -20,6 +20,8 @@ Use `engram personal revoke AGENT_ID` to revoke immediately and `engram personal
 
 ## Hosted or proxied HTTPS
 
+**Setting this up on a laptop?** Follow the [Windows walkthrough for GoDaddy, ngrok and Cloudflare Tunnel](custom-domain.md) to choose a hostname, connect the local gateway and check the route without a key.
+
 **A cloud assistant cannot reach a laptop’s loopback address.** Choose a trusted, approved tunnel or TLS reverse proxy on the Core host. Alternatively run the standalone gateway, daemon and SQLite directory on one dedicated host as an unprivileged OS user. This works without the GUI. Manage the hosted workspace locally on that host through the CLI or its desktop. A hosted database is an independent workspace. There is no automatic database replication or remote administration channel to a laptop.
 
 No public listener, DNS registration or tunnel is created for you. This preview has had local tests only. Before exposing real data, review the tunnel operator, ingress policy, transport, quotas, retention and OAuth configuration.

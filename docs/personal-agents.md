@@ -9,7 +9,7 @@ Engram exposes a shared vault and separate inboxes through MCP. A connected assi
 
 ## Pair and verify
 
-1. In your **Personal** workspace, open **More → Connections**. For cloud assistants, configure [an HTTPS gateway](gateway.md#hosted-or-proxied-https). Local MCP clients can use loopback or [scoped stdio](gateway.md#local-setup).
+1. In your **Personal** workspace, open **More → Connections**. For cloud assistants, [connect your laptop to a public HTTPS hostname](custom-domain.md) or [configure an existing proxy](gateway.md#hosted-or-proxied-https). Local MCP clients can use loopback or [scoped stdio](gateway.md#local-setup).
 2. Choose an assistant on **Hub** or in **Agents**. Give it a distinct name. MCP is selected by default. Read the permissions before creating the connection. The standard selection includes inbox access, agent messages, shared vault search and proposed entries. Turn off any you don’t need. Task access is separate.
 3. Choose **MCP · Bearer key** or **MCP · OAuth** as supported by the client. Save a new bearer key in a password manager immediately. A key is displayed once. Enter it only in a secure credential form. OAuth requires a configured issuer and the exact subject and requesting client ID. [Configure OAuth](gateway.md#hosted-or-proxied-https) before using it.
 4. Configure the connector inside your assistant. For chat-driven setup use **Copy setup request** once a gateway with an HTTPS address is available. The request contains the URL and instructions. It leaves credentials out.

@@ -45,7 +45,7 @@ cargo run --locked -p engram-desktop
 
 1. **Try it offline.** Select **Try demo** to explore a separate workspace with sample notes and messages. No account or API key required.
 2. **Choose your drive.** In **Personal**, open **Settings → Vault location → Change folder** to [move your vault](docs/install.md#choose-where-the-vault-lives).
-3. **Connect an assistant.** Start the gateway under **More → Connections**, pick an assistant on the hub and choose its permissions. Cloud assistants need a [reachable HTTPS endpoint](docs/gateway.md#hosted-or-proxied-https).
+3. **Connect an assistant.** Start the gateway under **More → Connections**, pick an assistant on the hub and choose its permissions. For cloud assistants, [connect a domain or use a free tunnel address](docs/custom-domain.md).
 
 <p align="center">
   <a href="docs/vault-dark.png"><img width="49%" src="docs/vault-dark.png" alt="Vault with an approved caption preference and a private note"></a>
