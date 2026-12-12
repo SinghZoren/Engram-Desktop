@@ -1,0 +1,17 @@
+# Security
+
+This developer preview has not been independently audited. Use synthetic or low-sensitivity data while evaluating it. Report vulnerabilities privately through the repository's Security tab if private reports are enabled. Otherwise ask a maintainer for a private channel before disclosing details. Never include real credentials or personal records in a public issue. Include an affected version, platform, impact and a minimal synthetic reproduction.
+
+## Local trust boundary
+
+The signed IPC protocol uses HMAC-SHA256, fresh nonces on both sides, direction-separated proofs and a session rotated at every daemon launch. It authenticates local frames without encrypting them. Windows uses a random named pipe rejecting remote clients. Unix uses a socket in a private directory. Requests have size and handshake limits. The session files are ephemeral authentication material. Keep the data directory private and never copy it to a public or shared location.
+
+The OS account is trusted. A program running with the same file access can read local state, including owner session material. A separate MCP role limits the bridge's supported operations, but it is not an OS sandbox for an untrusted application. All bridge clients share one role. MCP is disabled by default. There is no remote management listener.
+
+SQLite records and revision history are plaintext. Use OS disk encryption and protect backups. Memory deletion removes the live record, associated revisions and stored approval summaries. It cannot guarantee forensic erasure of prior database pages, backups or past exports.
+
+## Permissions and external data
+
+Only the owner can approve tasks, verify proposals, configure providers and enable startup. Paid calls require explicit approval per attempt. API keys are held in the OS keyring. Never paste secrets into task descriptions, notes or memories. Audit records include operation names, decisions and IDs. Logs avoid provider response bodies and credentials. The UI renders untrusted text with React escaping. No file, deployment, terminal or outbound messaging tools are exposed to agents.
+
+Do not run development builds with untrusted local web servers. The production frontend embeds its assets, restricts its content policy and only exposes the fixed Core commands to the main window. Obtain the four executables from a trusted source and keep their directory protected against replacement.

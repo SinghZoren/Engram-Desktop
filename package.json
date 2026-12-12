@@ -1,0 +1,16 @@
+{
+  "name": "engram",
+  "private": true,
+  "packageManager": "pnpm@10.28.2",
+  "scripts": {
+    "dev": "cargo build -p engram-daemon -p engram-cli && pnpm --filter desktop tauri dev",
+    "desktop": "pnpm --filter desktop tauri",
+    "build": "pnpm --filter desktop build && cargo build --workspace --features engram-desktop/custom-protocol",
+    "test": "pnpm --filter desktop test",
+    "check": "pnpm --filter desktop check",
+    "daemon": "cargo run -p engram-daemon",
+    "cli": "cargo run -q -p engram-cli --",
+    "release": "pnpm --filter desktop build && cargo build --locked --workspace --release --features engram-desktop/custom-protocol",
+    "test:headless": "node tests/headless.mjs"
+  }
+}

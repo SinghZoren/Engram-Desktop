@@ -1,0 +1,19 @@
+[package]
+name = "engram-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+engram-protocol.workspace = true
+clap = { version = "4.5", features = ["derive"] }
+
+[[bin]]
+name = "engram"
+path = "src/main.rs"

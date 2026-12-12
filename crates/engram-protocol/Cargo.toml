@@ -1,0 +1,18 @@
+[package]
+name = "engram-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+directories = "6"
+hmac = "0.12"
+sha2 = "0.10"
+ts-rs = { version = "11", features = ["no-serde-warnings"] }
+
