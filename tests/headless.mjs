@@ -37,6 +37,24 @@ const start = async () => {
 };
 let core, mcp;
 try {
+  if (process.platform === "win32") {
+    // PowerShell must receive EOF while the automatically started Core stays up.
+    try {
+      const output = execFileSync("powershell.exe", [
+        "-NoProfile", "-NonInteractive", "-Command",
+        '$lines = @("/status", "/exit") | & $env:ENGRAM_TEST_CLI; $lines',
+      ], {
+        env: { ...env, ENGRAM_TEST_CLI: exe("engram") },
+        encoding: "utf8", timeout: 15000, windowsHide: true,
+      });
+      assert.match(output, /Core online/);
+      assert.equal(cli("status").protocol, 1);
+    } finally {
+      if (existsSync(join(dir, "session.json"))) cli("daemon", "stop");
+    }
+    for (let i = 0; i < 100 && existsSync(join(dir, "session.json")); i++)
+      await sleep(30);
+  }
   core = await start();
   const session = join(dir, "session.json");
   const saved = readFileSync(session);

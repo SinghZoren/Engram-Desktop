@@ -385,23 +385,53 @@ pub async fn call(dir: &Path, role: Role, workspace: &str, command: Command) -> 
     .await
     .context("Core request timed out")?
 }
-/// The interactive CLI and desktop share the same local startup path.
-pub async fn ensure_core(dir: &Path) -> Result<()> {
+#[cfg(windows)]
+fn start_core() -> Result<()> {
+    use std::{mem::size_of, os::windows::ffi::OsStrExt, ptr};
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{CREATE_NO_WINDOW, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW},
+    };
+    // std::process inherits extra pipe handles from PowerShell even with null
+    // stdio. The shell then waits for the background daemon to exit at EOF.
+    let path: Vec<u16> = daemon_path()?
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut child = PROCESS_INFORMATION::default();
+    // SAFETY: The absolute executable path is NUL-terminated. Both structures
+    // live across the call, and only handles returned on success are closed.
+    unsafe {
+        if CreateProcessW(
+            path.as_ptr(),
+            ptr::null_mut(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            CREATE_NO_WINDOW,
+            ptr::null(),
+            ptr::null(),
+            &startup,
+            &mut child,
+        ) == 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        CloseHandle(child.hThread);
+        CloseHandle(child.hProcess);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn start_core() -> Result<()> {
     use std::process::{Command as Process, Stdio};
-    if call(dir, Role::Owner, "local", Command::Status)
-        .await
-        .is_ok()
-    {
-        return Ok(());
-    }
-    vault_dir(dir)?;
-    let mut process = Process::new(daemon_path()?);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        process.creation_flags(0x08000000);
-    }
-    let mut child = process
+    let mut child = Process::new(daemon_path()?)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -409,6 +439,19 @@ pub async fn ensure_core(dir: &Path) -> Result<()> {
     std::thread::spawn(move || {
         let _ = child.wait();
     });
+    Ok(())
+}
+
+/// The interactive CLI and desktop share the same local startup path.
+pub async fn ensure_core(dir: &Path) -> Result<()> {
+    if call(dir, Role::Owner, "local", Command::Status)
+        .await
+        .is_ok()
+    {
+        return Ok(());
+    }
+    vault_dir(dir)?;
+    start_core()?;
     for _ in 0..80 {
         tokio::time::sleep(Duration::from_millis(100)).await;
         if call(dir, Role::Owner, "local", Command::Status)
