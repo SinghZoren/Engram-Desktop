@@ -40,7 +40,7 @@ pub async fn register(
     Ok(id)
 }
 pub async fn available(db: &mut Db, ws: &str, id: &str) -> Result<String> {
-    sqlx::query_scalar("SELECT provider FROM agents WHERE workspace=? AND id=? AND enabled=1 AND provider<>'external'").bind(ws).bind(id).fetch_optional(db).await?.context("Select an enabled worker with task support")
+    sqlx::query_scalar("SELECT CASE WHEN id IN(SELECT agent FROM connections WHERE revoked IS NULL) THEN 'personal' ELSE provider END FROM agents WHERE workspace=? AND id=? AND enabled=1 AND (provider<>'external' OR runtime!='' OR capabilities IN ('pickup','manual'))").bind(ws).bind(id).fetch_optional(db).await?.context("Select an enabled worker with task support")
 }
 fn entry(provider: &str) -> Result<keyring::Entry> {
     ensure!(
@@ -69,7 +69,10 @@ pub struct Job {
     pub provider: String,
     pub model: String,
     pub previous: Option<String>,
-    pub automation: Option<String>,
+    pub agent: String,
+    pub runtime: String,
+    pub port: Option<i64>,
+    pub uses_key: bool,
 }
 #[async_trait]
 pub trait Adapter: Send + Sync {
@@ -79,6 +82,7 @@ struct Mock;
 struct Api;
 pub fn adapter(provider: &str) -> Result<Box<dyn Adapter>> {
     match provider {
+        "local" => Ok(Box::new(local::Loopback)),
         "mock" => Ok(Box::new(Mock)),
         "openai" | "anthropic" => Ok(Box::new(Api)),
         _ => bail!("No invocation capability"),
@@ -209,7 +213,10 @@ mod tests {
                 description: String::new(),
                 provider: p.into(),
                 previous: None,
-                automation: None,
+                agent: uid(),
+                runtime: String::new(),
+                port: None,
+                uses_key: false,
             };
             assert_eq!(
                 request(&j, "fake", &format!("{server}/ok")).await?["input_tokens"],

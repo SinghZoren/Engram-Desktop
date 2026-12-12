@@ -1,0 +1,402 @@
+// Two independent external MCP clients, an isolated desktop workspace and a real daemon.
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { createInterface } from "node:readline";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import assert from "node:assert/strict";
+
+const listener = createServer();
+listener.listen(0, "127.0.0.1");
+await once(listener, "listening");
+const port = listener.address().port;
+listener.close();
+await once(listener, "close");
+const dir = mkdtempSync(join(tmpdir(), "engram-inbox-"));
+const env = {
+  ...process.env,
+  ENGRAM_HOME: dir,
+  ENGRAM_GATEWAY_PORT: String(port),
+};
+for (const name of [
+  "ENGRAM_PUBLIC_URL",
+  "ENGRAM_ISSUER",
+  "ENGRAM_INTROSPECTION_URL",
+  "ENGRAM_INTROSPECTION_CLIENT",
+  "ENGRAM_INTROSPECTION_SECRET",
+  "ENGRAM_POPPY_DISCOVERY",
+])
+  delete env[name];
+const exe = (name) =>
+  resolve(
+    env.ENGRAM_BIN_DIR || "target/debug",
+    name + (process.platform === "win32" ? ".exe" : ""),
+  );
+const cli = (...args) =>
+  JSON.parse(
+    execFileSync(exe("engram"), args, { env, stdio: "pipe", timeout: 10000 }),
+  );
+const base = "http://127.0.0.1:" + port;
+let core, gateway, desktop, pipe;
+const run = (name) => spawn(exe(name), [], { env, stdio: "inherit" });
+async function ready(test) {
+  for (let i = 0; i < 100; i++) {
+    await sleep(60);
+    try {
+      if (await test()) return;
+    } catch {}
+  }
+  throw Error("Service unavailable");
+}
+const walkthrough = process.argv.includes("--walkthrough");
+async function inspectDesktop(stage) {
+  console.log(stage + " Close the ENGRAM window to continue.");
+  desktop = run("engram-desktop");
+  const [code] = await once(desktop, "exit");
+  assert.equal(code, 0);
+  assert.equal(cli("status").protocol, 1);
+  console.log("Daemon survived GUI exit.");
+}
+async function boot() {
+  core = run("engram-daemon");
+  await ready(() => cli("status").protocol === 1);
+  gateway = run("engram-gateway");
+  await ready(
+    async () =>
+      (await (await fetch(base + "/health")).json()).endpoint === base + "/mcp",
+  );
+}
+async function stop(child) {
+  if (!child || child.exitCode != null || child.signalCode != null) return;
+  const done = once(child, "exit");
+  child.kill();
+  await done;
+}
+const version = "2025-11-25";
+function client({ id, token }) {
+  let seq = 0;
+  const request = (payload, extra = {}) =>
+    fetch(base + "/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": version,
+        Authorization: "Bearer " + token,
+        ...extra,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000),
+    });
+  async function rpc(method, params, notify = false) {
+    const payload = { jsonrpc: "2.0", method, params };
+    if (!notify) payload.id = ++seq;
+    const res = await request(payload);
+    const text = await res.text();
+    assert(res.ok, method + " " + res.status + " " + text.slice(0, 150));
+    if (notify) return;
+    const msg = JSON.parse(text);
+    if (msg.error) throw Error(JSON.stringify(msg.error));
+    assert.equal(msg.id, seq);
+    return msg.result;
+  }
+  async function call(op, args = {}, deny = false) {
+    const result = await rpc("tools/call", {
+      name: "engram." + op,
+      arguments: args,
+    });
+    assert.equal(
+      !!result.isError,
+      deny,
+      op +
+        " " +
+        (result.isError
+          ? JSON.stringify(result.content)
+          : "unexpected permission"),
+    );
+    return result.structuredContent?.data;
+  }
+  async function connect() {
+    await rpc("initialize", {
+      protocolVersion: version,
+      clientInfo: { name: "simulated-external", version: "1" },
+      capabilities: {},
+    });
+    await rpc("notifications/initialized", {}, true);
+    const { tools } = await rpc("tools/list", {});
+    assert.equal(tools.length, 13);
+    assert.equal(
+      (
+        await call("agent.register", {
+          capabilities: ["inbox", "work", "search", "propose", "messages"],
+        })
+      ).agent,
+      id,
+    );
+    assert.equal((await call("agent.get_capabilities")).agent, id);
+  }
+  return { request, connect, call };
+}
+try {
+  await boot();
+  await stop(gateway);
+  const manage = (action) =>
+    cli("personal", "gateway", action, "--port", String(port));
+  assert.equal(manage("start").health.service, "engram-gateway");
+  assert.equal(manage("status").managed, true);
+  assert.equal(manage("stop").health, null);
+  assert.throws(() =>
+    cli(
+      "personal",
+      "gateway",
+      "start",
+      "--port",
+      String(port),
+      "--public-url",
+      "http://insecure.example",
+    ),
+  );
+  assert.equal(
+    cli(
+      "personal",
+      "gateway",
+      "start",
+      "--port",
+      String(port),
+      "--public-url",
+      "https://agents.example.org",
+    ).health.endpoint,
+    "https://agents.example.org/mcp",
+  );
+  assert.equal((await fetch(base + "/mcp", { method: "POST" })).status, 403);
+  assert.equal(manage("stop").health, null);
+  gateway = run("engram-gateway");
+  await ready(async () => (await fetch(base + "/health")).ok);
+  // Exercise OAuth resource metadata and gated experimental discovery in isolation.
+  await stop(gateway);
+  gateway = spawn(exe("engram-gateway"), [], {
+    env: {
+      ...env,
+      ENGRAM_PUBLIC_URL: "https://gateway.example.org",
+      ENGRAM_ISSUER: "https://auth.example.org",
+      ENGRAM_INTROSPECTION_URL: "https://auth.example.org/introspect",
+      ENGRAM_INTROSPECTION_CLIENT: "test",
+      ENGRAM_INTROSPECTION_SECRET: "dummy",
+      ENGRAM_POPPY_DISCOVERY: "1",
+    },
+    stdio: "inherit",
+  });
+  await ready(async () => (await (await fetch(base + "/health")).json()).oauth);
+  const resource = await (
+    await fetch(base + "/.well-known/oauth-protected-resource/mcp")
+  ).json();
+  assert.equal(resource.resource, "https://gateway.example.org/mcp");
+  assert.deepEqual(resource.authorization_servers, [
+    "https://auth.example.org",
+  ]);
+  const discovery = await (
+    await fetch(base + "/.well-known/poppy.json")
+  ).json();
+  assert.equal(discovery.apis[0].url, resource.resource);
+  await stop(gateway);
+  gateway = run("engram-gateway");
+  await ready(async () => (await fetch(base + "/health")).ok);
+  assert.equal((await fetch(base + "/.well-known/poppy.json")).status, 404);
+  if (walkthrough)
+    await inspectDesktop("Inspect the empty workspace and connector setup.");
+  const pair = (name, scopes) =>
+    cli("personal", "pair", name, "--scopes", scopes);
+  const a = pair("Atlas", "inbox,work,messages,propose"),
+    b = pair("Rowan", "inbox,work,search");
+  const state = () => cli("personal", "inbox");
+  assert(state().connections.every((c) => !c.authenticated && !c.active));
+  let first = client(a),
+    second = client(b);
+  assert.equal((await client({ token: "eg_invalid" }).request({})).status, 401);
+  assert.equal(
+    (await first.request({}, { Origin: "https://example.org" })).status,
+    403,
+  );
+  await Promise.all([first.connect(), second.connect()]);
+  assert(
+    (await first.call("workspace.get_context")).peers.some(
+      (p) => p.id === b.id,
+    ),
+  );
+  await first.call("memory.search", { query: "" }, true);
+  await second.call(
+    "messages.send",
+    { to: a.id, content: "restricted", key: "deny" },
+    true,
+  );
+  console.log(
+    "Two MCP clients authenticated. All 13 tools discovered. Scope escalation rejected.",
+  );
+  cli("memory", "add", "Launch window is October.");
+  cli("memory", "add", "Private launch notes", "--private");
+  const id = cli(
+    "tasks",
+    "create",
+    "Prepare a launch brief",
+    "--agent",
+    a.id,
+    "--then",
+    b.id,
+  ).id;
+  assert.equal((await second.call("tasks.list")).length, 0);
+  await second.call("tasks.claim", { id, key: "claim" }, true);
+  const item = (await first.call("inbox.list")).find((m) => m.task === id);
+  assert(item);
+  await second.call("inbox.acknowledge", { id: item.id }, true);
+  await first.call("inbox.acknowledge", { id: item.id });
+  const claim = await first.call("tasks.claim", { id, key: "claim" });
+  assert.deepEqual(
+    await first.call("tasks.claim", { id, key: "claim" }),
+    claim,
+  );
+  await first.call("tasks.claim", { id, key: "another" }, true);
+  await first.call("tasks.update", {
+    id,
+    lease: claim.lease,
+    progress: 50,
+    detail: "Gathering launch dates",
+    key: "progress",
+  });
+  if (walkthrough) await inspectDesktop("Inspect Atlas at 50% before restart.");
+  const note = {
+    to: b.id,
+    content: "Please check the release window.",
+    key: "send",
+  };
+  await first.call("messages.send", note);
+  await first.call("messages.send", note);
+  await first.call(
+    "messages.send",
+    { ...note, content: "Duplicate key" },
+    true,
+  );
+  await first.call("memory.propose", {
+    content: "Launch hypothesis",
+    key: "proposal",
+  });
+  await stop(gateway);
+  await stop(core);
+  await boot();
+  first = client(a);
+  second = client(b);
+  await Promise.all([first.connect(), second.connect()]);
+  assert.equal((await first.call("tasks.list"))[0].status, "running");
+  const result = {
+    id,
+    lease: claim.lease,
+    summary: "Launch brief ready for review.",
+    artifact: "https://example.org/brief",
+    key: "result",
+  };
+  await second.call("tasks.submit_result", result, true);
+  await first.call(
+    "tasks.submit_result",
+    { ...result, artifact: "file:///private" },
+    true,
+  );
+  await first.call("tasks.submit_result", result);
+  await first.call("tasks.submit_result", result);
+  const pending = await second.call("inbox.list");
+  assert.equal(pending.filter((m) => m.kind === "note").length, 1);
+  assert(
+    pending.some(
+      (m) => m.kind === "handoff" && m.content.includes(result.summary),
+    ),
+  );
+  const follow = pending.find((m) => m.kind === "assignment").task;
+  for (const m of pending) await second.call("inbox.acknowledge", { id: m.id });
+  assert.equal((await second.call("inbox.list")).length, 0);
+  assert.equal((await second.call("messages.read")).length, pending.length);
+  const shared = await second.call("memory.search", { query: "launch" });
+  assert.equal(shared.length, 1);
+  assert.equal(shared[0].content, "Launch window is October.");
+  const next = await second.call("tasks.claim", { id: follow, key: "review" });
+  assert.equal(next.task.previous_artifact, result.artifact);
+  await second.call("tasks.submit_result", {
+    id: follow,
+    lease: next.lease,
+    summary: "October confirmed against shared memory.",
+    key: "final",
+  });
+  assert.equal(
+    cli("tasks", "list").filter((t) => t.status === "completed").length,
+    2,
+  );
+  assert.equal(state().messages.filter((m) => m.kind === "result").length, 2);
+  assert(
+    state().connections.every(
+      (c) =>
+        c.authenticated &&
+        c.active &&
+        c.checked &&
+        c.inspected &&
+        c.observed.includes("tools.list"),
+    ),
+  );
+  assert(!JSON.stringify(state()).includes(a.token));
+  console.log(
+    "Lease and message recovered after restart. Results, acknowledgments, handoff, review and shared memory passed.",
+  );
+  if (walkthrough || process.argv.includes("--show"))
+    await inspectDesktop("Inspect the completed handoff and inbox.");
+  pipe = spawn(exe("engram-gateway"), ["--stdio"], {
+    env: { ...env, ENGRAM_ACCESS_TOKEN: a.token },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const lines = createInterface({ input: pipe.stdout })[Symbol.asyncIterator]();
+  const send = (method, params, id) =>
+    pipe.stdin.write(
+      JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n",
+    );
+  async function receive(id) {
+    let timer;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error("Stdio timeout")), 5000);
+      });
+      for (;;) {
+        const line = await Promise.race([lines.next(), timeout]);
+        if (line.done) throw Error("Stdio closed");
+        const item = JSON.parse(line.value);
+        if (item.id === id) return item.result;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  send(
+    "initialize",
+    {
+      protocolVersion: version,
+      clientInfo: { name: "test", version: "1" },
+      capabilities: {},
+    },
+    1,
+  );
+  await receive(1);
+  send("notifications/initialized", {});
+  const capabilities = { name: "engram.agent.get_capabilities", arguments: {} };
+  send("tools/call", capabilities, 2);
+  assert.equal((await receive(2)).structuredContent.data.agent, a.id);
+  cli("personal", "revoke", a.id);
+  send("tools/call", capabilities, 3);
+  assert.equal((await receive(3)).isError, true);
+  console.log("Scoped stdio and revocation within an open session passed.");
+  assert.equal((await first.request({})).status, 401);
+  assert.equal((await second.call("agent.get_capabilities")).agent, b.id);
+  console.log("Immediate revocation passed. Other connection unaffected.");
+} finally {
+  await stop(pipe);
+  await stop(desktop);
+  await stop(gateway);
+  await stop(core);
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}

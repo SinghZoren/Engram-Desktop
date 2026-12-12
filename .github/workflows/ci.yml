@@ -33,6 +33,7 @@ jobs:
       - run: cargo test --locked --workspace
       - run: cargo build --locked --workspace --features engram-desktop/custom-protocol
       - run: node tests/headless.mjs
+      - run: node tests/gateway.mjs
       - if: runner.os == 'macOS'
         run: |
           rustup target add x86_64-apple-darwin

@@ -59,8 +59,11 @@ macro_rules! exec {
 }
 mod agents;
 mod automation;
+mod bridge;
 mod demo;
 mod engine;
+mod inbox;
+mod local;
 mod memory;
 mod startup;
 
@@ -69,14 +72,17 @@ pub struct Core {
     pool: SqlitePool,
     revision: watch::Sender<String>,
     started: Instant,
+    gateway: bridge::Gateway,
 }
 fn authorized(role: Role, ws: &str, c: &Command) -> bool {
     use Command::*;
     match role {
         Role::Owner => {
-            matches!(ws, "local" | "demo")
+            !matches!(c, Gateway { .. })
+                && matches!(ws, "local" | "demo")
                 && (ws == "local" || !matches!(c, Credential { .. } | Startup { .. }))
         }
+        Role::Gateway => ws == "local" && matches!(c, Gateway { .. }),
         Role::Bridge => {
             ws == "local"
                 && matches!(
@@ -121,11 +127,12 @@ impl Core {
             pool,
             revision: watch::channel(uid()).0,
             started: Instant::now(),
+            gateway: Default::default(),
         };
         let mut tx = core.pool.begin().await?;
         exec!(
             tx,
-            "UPDATE tasks SET status='failed',updated=?,finished=?,detail='Interrupted by restart. Review before retrying.' WHERE status='running'",
+            "UPDATE tasks SET status='failed',updated=?,finished=?,detail='Interrupted by restart. Review before retrying.' WHERE status='running' AND id NOT IN (SELECT task FROM leases)",
             now(),
             now()
         );
@@ -141,6 +148,81 @@ impl Core {
     }
     pub async fn execute(&self, role: Role, workspace: &str, command: Command) -> Result<Value> {
         use Command::*;
+        if let Gateway {
+            proof,
+            operation,
+            body,
+        } = command
+        {
+            ensure!(
+                role == Role::Gateway && workspace == "local",
+                "Permission denied"
+            );
+            let mut tx = self.pool.begin().await?;
+            let principal = inbox::authenticated(&mut tx, &proof).await;
+            let mut origin = String::from("unknown");
+            let result = match principal {
+                Ok((agent, scopes)) => {
+                    origin = agent;
+                    inbox::tool(
+                        &mut tx,
+                        &origin,
+                        &scopes,
+                        &operation,
+                        &serde_json::from_str(&body)?,
+                    )
+                    .await
+                }
+                Err(e) => Err(e),
+            };
+            if result.is_err() {
+                tx.rollback().await?;
+                tx = self.pool.begin().await?;
+            }
+            exec!(
+                tx,
+                "INSERT INTO audit(time,origin,action,resource,outcome,metadata) VALUES(?,?,?,'local',?,'gateway')",
+                now(),
+                origin,
+                &operation,
+                if result.is_ok() { "allowed" } else { "denied" }
+            );
+            tx.commit().await?;
+            if result.is_ok() {
+                self.notify()
+            }
+            return result;
+        }
+        if let BridgeConfig {
+            action,
+            port,
+            public_url,
+        } = command
+        {
+            ensure!(
+                role == Role::Owner && workspace == "local",
+                "Permission denied"
+            );
+            let result = self.gateway.control(&action, port, &public_url).await;
+            if action == "start" || action == "stop" {
+                sqlx::query("INSERT INTO audit(time,origin,action,resource,outcome,metadata) VALUES(?,'user',?,'local',?,'gateway')")
+                    .bind(now()).bind(format!("gateway.{action}")).bind(if result.is_ok() {"allowed"} else {"denied"}).execute(&self.pool).await?;
+                self.notify();
+            }
+            return result;
+        }
+        if let Models {
+            runtime,
+            port,
+            secret,
+        } = command
+        {
+            ensure!(
+                role == Role::Owner && workspace == "local",
+                "Permission denied"
+            );
+            return local::models(&runtime, port, &secret).await;
+        }
         let origin = if role == Role::Owner { "user" } else { "mcp" };
         let operation = serde_json::to_value(&command)?["op"]
             .as_str()
@@ -246,14 +328,59 @@ impl Core {
                     "SELECT * FROM audit WHERE resource=? ORDER BY id DESC LIMIT 50",
                     ws
                 );
+                let connections = rows!(
+                    db,
+                    "SELECT c.agent,c.platform,c.mode,c.scopes,c.declared,c.authenticated,c.active,c.revoked,c.created,(SELECT max(time) FROM audit WHERE origin=c.agent AND action='agent.get_capabilities' AND outcome='allowed') AS checked,(SELECT max(time) FROM audit WHERE origin=c.agent AND action='inbox.list' AND outcome='allowed') AS inspected, (SELECT group_concat(DISTINCT action) FROM audit WHERE origin=c.agent AND outcome='allowed' AND metadata='gateway') AS observed FROM connections c WHERE c.workspace=?",
+                    ws
+                );
                 let activity = rows!(
                     db,
                     "SELECT (finished/3600000)*3600000 AS hour,count(*) AS total FROM tasks WHERE workspace=? AND status='completed' AND finished>=? GROUP BY hour",
                     ws,
                     now() - 86400000
                 );
-                json!({"revision":revision,"agents":agents,"tasks":tasks,"events":events,"messages":messages,"memory":memory,"approvals":approvals,"automations":automations,"audit":audit,"activity":activity,"uptime":self.started.elapsed().as_secs(),"version":env!("CARGO_PKG_VERSION")})
+                json!({"connections":connections,"revision":revision,"agents":agents,"tasks":tasks,"events":events,"messages":messages,"memory":memory,"approvals":approvals,"automations":automations,"audit":audit,"activity":activity,"uptime":self.started.elapsed().as_secs(),"version":env!("CARGO_PKG_VERSION")})
             }
+            Pair { .. } => inbox::pair(db, ws, c).await?,
+            Revoke { id } => {
+                inbox::revoke(db, ws, &id).await?;
+                json!(true)
+            }
+            ManualResult {
+                id,
+                summary,
+                artifact,
+                key,
+            } => inbox::manual(db, ws, &id, &summary, &artifact, &key).await?,
+            LocalWorker {
+                name,
+                runtime,
+                port,
+                model,
+                secret,
+            } => {
+                ensure!(ws == "local", "Local workers require Personal");
+                local::register(db, &name, &runtime, port, &model, secret).await?
+            }
+            EditRevision {
+                id,
+                content,
+                expected,
+            } => {
+                let current: i64 =
+                    sqlx::query_scalar("SELECT updated FROM memory WHERE id=? AND workspace=?")
+                        .bind(&id)
+                        .bind(ws)
+                        .fetch_one(&mut *db)
+                        .await?;
+                ensure!(
+                    expected == current.to_string(),
+                    "This memory changed. Reopen it to review the newer revision."
+                );
+                memory::edit(db, ws, &id, &content).await?;
+                json!(true)
+            }
+            Gateway { .. } | Models { .. } | BridgeConfig { .. } => bail!("Unsupported operation"),
             Demo => {
                 ensure!(ws == "demo", "Select demo workspace first");
                 demo::load(db).await?;
@@ -278,7 +405,7 @@ impl Core {
             SetAgent { id, enabled } => {
                 changed(exec!(
                     db,
-                    "UPDATE agents SET enabled=? WHERE id=? AND workspace=?",
+                    "UPDATE agents SET enabled=? WHERE id=? AND workspace=? AND id NOT IN(SELECT agent FROM connections WHERE revoked IS NOT NULL)",
                     enabled,
                     id,
                     ws
@@ -337,7 +464,12 @@ impl Core {
             }
             Post { to, task, content } => {
                 validate(&content, 4096)?;
-                agents::available(db, ws, &to).await?;
+                let connection:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM connections WHERE workspace=? AND agent=? AND revoked IS NULL)").bind(ws).bind(&to).fetch_one(&mut *db).await?;
+                if connection {
+                    ensure!(owner, "Legacy bridge cannot message personal connections");
+                } else {
+                    agents::available(db, ws, &to).await?;
+                }
                 if let Some(ref id) = task {
                     ensure!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM tasks WHERE workspace=? AND id=? AND (? OR origin='mcp')").bind(ws).bind(id).bind(owner).fetch_one(&mut *db).await?==1,"Unknown task");
                 }

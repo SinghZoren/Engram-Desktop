@@ -22,6 +22,52 @@ const RESPONSE_LIMIT: usize = 16 * 1024 * 1024;
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     Status,
+    Pair {
+        name: String,
+        platform: String,
+        mode: String,
+        scopes: Vec<String>,
+        issuer: String,
+        subject: String,
+        client: String,
+    },
+    Revoke {
+        id: String,
+    },
+    ManualResult {
+        id: String,
+        summary: String,
+        artifact: String,
+        key: String,
+    },
+    LocalWorker {
+        name: String,
+        runtime: String,
+        port: u16,
+        model: String,
+        secret: String,
+    },
+    Models {
+        runtime: String,
+        port: u16,
+        secret: String,
+    },
+    Gateway {
+        proof: String,
+        operation: String,
+        body: String,
+    },
+    BridgeConfig {
+        action: String,
+        public_url: String,
+        port: u16,
+    },
+    EditRevision {
+        id: String,
+        content: String,
+        expected: String,
+    },
+
     Startup {
         enabled: Option<bool>,
     },
@@ -145,12 +191,14 @@ impl Session {
 pub enum Role {
     Owner,
     Bridge,
+    Gateway,
 }
 impl Role {
     pub fn file(self) -> &'static str {
         match self {
             Self::Owner => "session.json",
             Self::Bridge => "bridge.json",
+            Self::Gateway => "gateway.json",
         }
     }
 }
@@ -205,14 +253,18 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     io: &mut S,
     owner: &Session,
     bridge: Option<&Session>,
+    gateway: &Session,
 ) -> Result<(Role, Request, [u8; 32])> {
     let role = match io.read_u8().await? {
         0 => Role::Owner,
         1 => Role::Bridge,
+        2 => Role::Gateway,
         _ => anyhow::bail!("unknown identity"),
     };
     let session = if role == Role::Owner {
         owner
+    } else if role == Role::Gateway {
+        gateway
     } else {
         bridge.context("MCP disabled")?
     };
@@ -274,7 +326,12 @@ pub async fn call(dir: &Path, role: Role, workspace: &str, command: Command) -> 
         };
         let mut nonce = [0; 32];
         nonce[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-        io.write_u8(if role == Role::Owner { 0 } else { 1 }).await?;
+        io.write_u8(match role {
+            Role::Owner => 0,
+            Role::Bridge => 1,
+            Role::Gateway => 2,
+        })
+        .await?;
         io.write_all(&nonce[..16]).await?;
         io.read_exact(&mut nonce[16..]).await?;
         let mut proof = [0; 32];
@@ -304,6 +361,16 @@ pub async fn call(dir: &Path, role: Role, workspace: &str, command: Command) -> 
     })
     .await
     .context("Core request timed out")?
+}
+pub fn digest(value: &str) -> String {
+    use sha2::Digest;
+    format!("{:x}", Sha256::digest(value.as_bytes()))
+}
+pub fn token_proof(token: &str) -> String {
+    digest(&format!("engram:v1:{token}"))
+}
+pub fn oauth_proof(issuer: &str, subject: &str, client: &str) -> String {
+    digest(&serde_json::json!(["oauth", issuer, subject, client]).to_string())
 }
 pub fn contract() -> String {
     format!(

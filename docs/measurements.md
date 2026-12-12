@@ -1,5 +1,7 @@
 # Local performance observations
 
+These measurements cover the original foundation build before the personal inbox and gateway were added.
+
 Measured December 11, 2026 in a Windows x64 development environment reporting Windows NT 10.0.26300, AMD Ryzen AI 9 365 and 20 logical processors. Builds used Rust 1.90 MSVC release optimization, SQLite on a local Windows filesystem and fresh synthetic data. Other development processes could run concurrently. No WebView was attached to the sampled daemon. MCP, provider calls, schedules and login launch were disabled.
 
 | Measurement | Final sample |

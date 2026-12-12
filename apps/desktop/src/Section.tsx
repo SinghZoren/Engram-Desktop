@@ -1,13 +1,15 @@
+import { Connections, Personal } from "./Connections";
+import { InboxPage } from "./Inbox";
+import { Logo, runtimes } from "./catalog";
+import { method } from "./model";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Bot,
-  MessagesSquare,
   Database,
   LockKeyhole,
   Play,
   ShieldCheck,
   Workflow,
-  ArrowRight,
   Sun,
   Moon,
   Search,
@@ -140,10 +142,6 @@ function Settings() {
         .then(setStartup)
         .catch(() => setStartup(undefined));
   }, [ws]);
-  const usage = d.tasks.reduce((n, t) => {
-    const report = t.report && JSON.parse(t.report);
-    return n + (report?.input_tokens || 0) + (report?.output_tokens || 0);
-  }, 0);
   return (
     <div className="stack">
       <Card title="General">
@@ -206,55 +204,11 @@ function Settings() {
           {d.uptime % 60} s · 3 worker slots
         </p>
       </Card>
-      {ws === "local" && (
-        <Card title="Provider credentials">
-          <p>
-            Keys are saved in the system credential store for this OS user. Each
-            model request requires approval. A saved key replaces the existing
-            key.
-          </p>
-          {["openai", "anthropic"].map((p) => (
-            <form
-              key={p}
-              className="row mt-4"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const secret = String(new FormData(form).get("secret"));
-                if (
-                  await run(
-                    { op: "credential", provider: p, secret },
-                    "Key saved",
-                  )
-                )
-                  form.reset();
-              }}
-            >
-              <KeyRound />
-              <strong className="min-w-32">{providers[p]}</strong>
-              <input
-                required
-                aria-label={providers[p] + " key"}
-                name="secret"
-                type="password"
-                autoComplete="off"
-                placeholder="API key"
-              />
-              <Button variant="outline" disabled={busy}>
-                Save key
-              </Button>
-            </form>
-          ))}
-          <p className="mt-4">
-            Reported input and output usage across recent results · {usage}{" "}
-            tokens
-          </p>
-        </Card>
-      )}
       <Card title="Security & audit">
         <p>
-          Owner access only. MCP is opt-in at daemon launch. The bridge can read
-          shared memory and propose work. No shell or file tools are exposed.
+          Manage personal access in Connections. The optional legacy MCP bridge
+          can read shared memory and propose work. No shell or file tools are
+          exposed.
         </p>
         {d.audit.slice(0, 8).map((a) => (
           <div key={a.id} className="setting mt-3">
@@ -271,8 +225,17 @@ function Settings() {
   );
 }
 export function Section({ page }: { page: Page }) {
-  const { d, go, open, run, busy } = useUI();
+  const { d, go, open, run, busy, ws } = useUI();
   const [filter, set] = useState("all");
+  const usage = d.tasks.reduce((n, t) => {
+    const report = t.report && JSON.parse(t.report);
+    return n + (report?.input_tokens || 0) + (report?.output_tokens || 0);
+  }, 0);
+
+  if (page === "Connections") return <Connections />;
+  if (page === "Personal Agents") return <Personal />;
+  if (page === "Agent Inbox" || page === "Team Collaboration")
+    return <InboxPage team={page === "Team Collaboration"} />;
   if (page === "Settings") return <Settings />;
   if (page === "Memory") return <MemoryPage />;
   if (page === "Tasks") {
@@ -305,98 +268,148 @@ export function Section({ page }: { page: Page }) {
       </>
     );
   }
-  if (page === "Agents")
-    return d.agents.length ? (
-      <div className="cards">
-        {d.agents.map((a) => (
-          <button
-            key={a.id}
-            className="panel pad text-left"
-            onClick={() => open("Agent details", a.id)}
-          >
-            <div className="row between">
-              <div className="row profile">
-                <Avatar id={a.id} />
-                <div>
-                  <h2>{a.name}</h2>
-                  <p>
-                    {providers[a.provider]} {a.model}
-                  </p>
-                </div>
-              </div>
-              <Status
-                state={
-                  !a.enabled
-                    ? "paused"
-                    : !eligible(a)
-                      ? "profile"
-                      : active(d).some((t) => t.agent === a.id)
-                        ? "running"
-                        : a.provider === "mock"
-                          ? "ready"
-                          : "configured"
-                }
-              />
-            </div>
-            <p className="my-5">{a.description || "No description"}</p>
-            <div className="row flex-wrap">
-              {a.capabilities ? (
-                a.capabilities.split(",").map((c) => (
-                  <span key={c} className="tag">
-                    {c}
-                  </span>
-                ))
-              ) : (
-                <span className="tag">No actions</span>
-              )}
-            </div>
-          </button>
-        ))}
-      </div>
-    ) : (
-      <Empty
-        icon={Bot}
-        title="No registered agents"
-        body="Add a simulated worker to try local execution without an API key."
-      >
-        <Button variant="outline" onClick={() => open("Add agent")}>
-          Register a worker
-        </Button>
-      </Empty>
+  if (page === "API Workers") {
+    const workers = d.agents.filter(
+      (a) => !d.connections?.some((c) => c.agent === a.id),
     );
-  if (page === "Communications")
-    return d.messages.length ? (
+    return (
       <div className="stack">
-        {d.messages.map((m) => (
-          <section className="panel pad" key={m.id}>
-            <div className="row flex-wrap">
-              <strong>{person(d, m.sender)}</strong>
-              <ArrowRight />
-              <strong>{person(d, m.recipient)}</strong>
-              <span className="tag">{nice(m.kind)}</span>
-              <time className="ml-auto">{when(m.time)}</time>
+        <p className="intro">
+          Create workers that Engram runs directly. Developer keys give access
+          to model APIs only.
+        </p>
+        {ws === "local" && (
+          <section>
+            <div className="section-label">
+              <h2>Local servers</h2>
+              <p>OpenAI-compatible endpoints on this device</p>
             </div>
-            <div className="copy">
-              {m.kind === "handoff" ? JSON.parse(m.content).summary : m.content}
+            <div className="runtime-choices">
+              {Object.entries(runtimes).map(([id, p]) => (
+                <button key={id} onClick={() => open("Local model", id)}>
+                  <Logo id={id} />
+                  {p.name}
+                </button>
+              ))}
             </div>
-            {m.task && (
-              <button
-                className="link"
-                onClick={() => open("Task details", m.task!)}
-              >
-                Open related task <ArrowRight />
-              </button>
-            )}
           </section>
-        ))}
+        )}
+        <div className="section-label">
+          <h2>Registered workers</h2>
+        </div>
+        {workers.length ? (
+          <div className="cards">
+            {workers.map((a) => (
+              <button
+                key={a.id}
+                className="panel pad text-left"
+                onClick={() => open("Agent details", a.id)}
+              >
+                <div className="row between">
+                  <div className="row profile">
+                    <Avatar id={a.id} />
+                    <div>
+                      <h2>{a.name}</h2>
+                      <p>
+                        {method(a)} {a.model}
+                      </p>
+                    </div>
+                  </div>
+                  <Status
+                    state={
+                      !a.enabled
+                        ? "paused"
+                        : !eligible(a)
+                          ? "profile"
+                          : active(d).some((t) => t.agent === a.id)
+                            ? "running"
+                            : a.provider === "mock"
+                              ? "ready"
+                              : "configured"
+                    }
+                  />
+                </div>
+                <p className="my-5">
+                  {a.description ||
+                    (a.runtime
+                      ? "127.0.0.1:" + a.port
+                      : a.provider === "mock"
+                        ? "Simulated local execution"
+                        : "Owner approval required")}
+                </p>
+                <div className="row flex-wrap">
+                  {a.capabilities ? (
+                    a.capabilities.split(",").map((c) => (
+                      <span key={c} className="tag">
+                        {c}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="tag">No actions</span>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <Empty
+            icon={Bot}
+            title="No registered workers"
+            body="Add a simulated worker to try local execution without an API key."
+          >
+            <Button variant="outline" onClick={() => open("Add agent")}>
+              Register a worker
+            </Button>
+          </Empty>
+        )}
+        {ws === "local" && (
+          <Card title="Developer API keys">
+            <p>
+              Keys are saved in the system credential store for this OS user.
+              Each model request requires approval. A saved key replaces the
+              existing key.
+            </p>
+            {["openai", "anthropic"].map((p) => (
+              <form
+                key={p}
+                className="row mt-4"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const secret = String(new FormData(form).get("secret"));
+                  if (
+                    await run(
+                      { op: "credential", provider: p, secret },
+                      "Key saved",
+                    )
+                  )
+                    form.reset();
+                }}
+              >
+                <KeyRound />
+                <strong className="min-w-32">{providers[p]}</strong>
+                <input
+                  required
+                  aria-label={providers[p] + " key"}
+                  name="secret"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="API key"
+                />
+                <Button variant="outline" disabled={busy}>
+                  Save key
+                </Button>
+              </form>
+            ))}
+            <p className="mt-4">
+              Reported input and output usage across recent results · {usage}{" "}
+              tokens
+            </p>
+          </Card>
+        )}
       </div>
-    ) : (
-      <Empty
-        icon={MessagesSquare}
-        title="No messages yet"
-        body="Post an internal note or choose a reviewer when creating a task to see the handoff here."
-      />
     );
+  }
   if (page === "Automations")
     return d.automations.length ? (
       <div className="stack">

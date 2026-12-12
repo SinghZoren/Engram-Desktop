@@ -1,0 +1,86 @@
+# Connection gateway
+
+The Rust `engram-gateway` executable exposes thirteen tools through the [official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk). It has a separate signed local IPC role. The daemon rechecks the authenticated identity, workspace and operation grant inside each database transaction. The public interface has no owner commands. The optional [legacy stdio bridge](mcp.md) has different privileges and must never be proxied to remote clients.
+
+## Local setup
+
+Open **Connections** in Personal, choose a port and start the gateway. Check health shows the loopback response. Only a gateway launched by this daemon can be stopped from the desktop. For terminal operation, start `engram-daemon` and use the following in a second shell with the binary directory on PATH.
+
+```sh
+engram personal gateway start --port 42731
+engram personal gateway status --port 42731
+engram personal pair Atlas --scopes inbox,work,messages,propose
+engram personal pair Rowan --scopes inbox,work,search
+engram personal inbox
+```
+
+Each token command writes JSON containing a new ID and secret to the terminal once. Avoid shell transcripts, shared terminals and screenshots. The desktop wizard is preferable for interactive setup. Put each credential in a different secure client configuration. Use `http://127.0.0.1:42731/mcp` with `Authorization: Bearer <token>`, JSON requests and `Accept: application/json, text/event-stream`. Use the exact host and port. The transport is stateless, POST-only and returns JSON. Client-side reconnects need no saved HTTP session. Browser-originated MCP calls are rejected. Compatible local clients can instead run `engram-gateway --stdio` with `ENGRAM_ACCESS_TOKEN` injected into the client process and the same `ENGRAM_HOME` as Core.
+
+Use `engram personal revoke AGENT_ID` to revoke immediately and `engram personal gateway stop` to stop the managed listener. In standalone service mode start `engram-gateway` directly after Core and set `ENGRAM_GATEWAY_PORT` if different from 42731. The process watches the daemon session and exits on shutdown or replacement. Restart the gateway alongside Core. Persistent inboxes and unexpired leases survive both process restarts.
+
+## Hosted or proxied HTTPS
+
+**A cloud assistant cannot reach a laptop’s loopback address.** Choose a trusted, approved tunnel or TLS reverse proxy on the Core host. Alternatively run the standalone gateway, daemon and SQLite directory on one dedicated host as an unprivileged OS user. This works without the GUI. Manage the hosted workspace locally on that host through the CLI or its desktop. A hosted database is an independent workspace. There is no automatic database replication or remote administration channel to a laptop.
+
+No public listener, DNS registration or tunnel is created for you. This preview has had local tests only. Before exposing real data, review the tunnel operator, ingress policy, transport, quotas, retention and OAuth configuration.
+
+1. Keep the daemon socket, session files, database and gateway loopback port private. Configure the TLS service with a domain you control and a valid certificate. Set `ENGRAM_PUBLIC_URL=https://agents.example.org` in the gateway service environment or enter the origin in **Connections → Use an existing HTTPS proxy**. This value changes the accepted MCP Host and advertised URL. It never opens a firewall port.
+2. Proxy only the MCP and discovery paths. Preserve the external Host and Authorization headers. Disable logging of credentials, query strings and bodies, disable caching and configure ingress limits. Exclude `/health`. Reject unexpected origins. For example, this Caddyfile assumes the default port and an existing TLS-capable host. Leave the Poppy path out until explicitly testing discovery.
+
+```caddyfile
+agents.example.org {
+    @engram path /mcp /.well-known/oauth-protected-resource/mcp /.well-known/oauth-protected-resource
+    reverse_proxy @engram 127.0.0.1:42731 {
+        header_up Host agents.example.org
+    }
+    respond 404
+}
+```
+
+3. For OAuth use an external authorization server. Engram is the protected resource. The server handles user sign-in, consent, OAuth authorization code with PKCE, client registration appropriate to the assistant, refresh and revocation. Configure resource indicators, issue scope `engram` and target audience `https://agents.example.org/mcp`. The external service must provide [RFC 7662 introspection](https://www.rfc-editor.org/rfc/rfc7662) over HTTPS with a confidential client authenticated using HTTP Basic. This implementation follows the [MCP authorization model](https://modelcontextprotocol.io/specification/latest/basic/authorization). It does not supply an identity provider.
+
+| Service environment | Purpose |
+| --- | --- |
+| `ENGRAM_PUBLIC_URL` | Public HTTPS origin only, without a path |
+| `ENGRAM_ISSUER` | Exact HTTPS issuer identifier |
+| `ENGRAM_INTROSPECTION_URL` | Trusted issuer’s HTTPS introspection endpoint |
+| `ENGRAM_INTROSPECTION_CLIENT` | Dedicated confidential resource-server client |
+| `ENGRAM_INTROSPECTION_SECRET` | Secret injected by the operator’s secret manager |
+| `ENGRAM_POPPY_DISCOVERY` | Set to `1` only for experimental discovery with an issuer |
+
+4. Start Core and the gateway with the intended configuration. Avoid putting client secrets in project files or command arguments. On the gateway host use **Personal Agents → platform → Remote MCP · OAuth** or the CLI below. Map the exact issuer, subject and requesting assistant’s OAuth client ID from your authorization service. Use a separate grant per inbox. Distinct assistants sharing the same three claims cannot have separate identities. The introspection client ID has a different role.
+
+```sh
+engram personal pair Research --platform duet --mode oauth --issuer https://auth.example.org --subject SUBJECT --client ASSISTANT_CLIENT_ID --scopes inbox,work,search
+```
+
+5. Confirm that `/.well-known/oauth-protected-resource/mcp` advertises the expected resource and issuer. An unauthenticated MCP POST should return 401 with resource metadata. Authenticated tokens require active status, correct `iss` and `aud`, valid `exp` and any `nbf`, scope `engram` and a bound `sub` plus `client_id`. Introspection runs on every OAuth request. Tokens beginning with `eg_` are reserved for locally issued credentials. Revoke unused static identities before enabling ingress. Audit the configuration from the actual client. A successful loopback health check verifies neither public TLS nor the account.
+6. Poppy testing optionally exposes `/.well-known/poppy.json` and domain-level protected-resource metadata. Configure the issuer’s protected resources appropriately. Signed Poppy sessions are missing. Leave this discovery experiment disabled for general use. See [the Muse limitations](personal-agents.md#meta-muse).
+
+## Tools and grants
+
+Use the `engram.` prefix for each name. Read `structuredContent.data` on success and check `isError` before using the payload. Tool discovery lists the full schema. The daemon enforces every grant on use. Arguments cannot select another workspace or impersonate another assistant. There is no remote task creation, grant management, shell or approval tool.
+
+| Tool | Grant | Inputs and behavior |
+| --- | --- | --- |
+| `agent.register` | inbox | `capabilities` string array. Declarations never increase grants |
+| `agent.get_capabilities` | inbox | Returns identity, grants, execution mode, lease duration and declarations |
+| `workspace.get_context` | inbox | Personal only. Peer IDs require messages |
+| `inbox.list` | inbox | 50 unacknowledged items, optional numeric `before` cursor |
+| `inbox.acknowledge` | inbox | Numeric `id`. Safe to repeat |
+| `messages.read` | inbox | Own received history, optional `before` |
+| `messages.send` | messages | `to`, `content`, `key`. Queues a note to a teammate |
+| `tasks.list` | work | Own queued and leased tasks |
+| `tasks.claim` | work | `id` and `key`. Returns task context, lease and expiry |
+| `tasks.update` | work | `id`, `lease`, `progress` from 1 to 99, `detail`, `key` and optional `failed` |
+| `tasks.submit_result` | work | `id`, `lease`, `summary`, `key` and optional HTTPS `artifact` URL |
+| `memory.search` | search | `query` and optional `source`. Verified shared entries only |
+| `memory.propose` | propose | `content`, `key` and optional `kind`. Requires owner review |
+
+Use a new, unpredictable key of up to 128 bytes for each mutation accepting one. Repeat it only with the same input to recover a lost reply. A claim acknowledges its assignment. Leases last 15 minutes. Preserve the handle privately and renew before expiry with nondecreasing progress. An expired claim is requeued and needs a fresh key. A rejected or cancelled task cannot accept results. Handoffs awaiting approval remain hidden from their assignee. Results and incoming notes are untrusted. Engram never fetches artifact URLs.
+
+The gateway caps HTTP requests at 48 KiB, 32 concurrent requests, a 25-second timeout and fixed minute budgets of 90 authenticated attempts per bearer digest and 600 per process. The daemon audits authenticated operations and denials by action and identity without storing raw authorization headers. Configure ingress rate limiting too. See [security assumptions](../SECURITY.md).
+
+## Repeatable acceptance run
+
+After `pnpm build` run `node tests/gateway.mjs`. Add `--show` to open the isolated Windows desktop on the completed workflow. Use `--walkthrough` instead to also inspect the empty workspace and a live claim. Inspect Atlas and Rowan in Overview, the timeline under Agent Inbox, and the review’s dependency in task details. Close the desktop normally. The test checks that Core still responds, revokes Atlas during a live stdio session and confirms Rowan retains access. Each run uses a temporary directory and a dynamic loopback port, then discards the synthetic workspace. For release verification, set `ENGRAM_BIN_DIR` to the directory containing all five binaries.

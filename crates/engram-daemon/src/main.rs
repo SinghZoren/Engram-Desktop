@@ -13,6 +13,7 @@ use tracing::{info, warn};
 struct Service {
     core: Core,
     owner: Session,
+    gateway: Session,
     bridge: Option<Session>,
     stop: Arc<Notify>,
 }
@@ -20,7 +21,7 @@ impl Service {
     async fn handle(&self, mut io: impl AsyncRead + AsyncWrite + Unpin) -> Result<()> {
         let (role, request, nonce) = timeout(
             Duration::from_secs(3),
-            ipc::serve(&mut io, &self.owner, self.bridge.as_ref()),
+            ipc::serve(&mut io, &self.owner, self.bridge.as_ref(), &self.gateway),
         )
         .await??;
         let stop = matches!(request.command, Command::Shutdown) && role == Role::Owner;
@@ -37,6 +38,8 @@ impl Service {
         };
         let key = if role == Role::Owner {
             &self.owner
+        } else if role == Role::Gateway {
+            &self.gateway
         } else {
             self.bridge.as_ref().context("MCP disabled")?
         };
@@ -107,11 +110,14 @@ async fn main() -> Result<()> {
     let service = Service {
         core: core.clone(),
         owner: Session::new(endpoint.clone()),
+        gateway: Session::new(endpoint.clone()),
         bridge: std::env::args()
             .any(|a| a == "--mcp")
             .then(|| Session::new(endpoint)),
         stop: Arc::new(Notify::new()),
     };
+    let gateway = dir.join(Role::Gateway.file());
+    fs::write(&gateway, serde_json::to_vec(&service.gateway)?)?;
     let owner = dir.join(Role::Owner.file());
     let bridge = dir.join(Role::Bridge.file());
     if let Some(session) = &service.bridge {
@@ -155,6 +161,7 @@ async fn main() -> Result<()> {
     }
     worker.abort();
     let _ = fs::remove_file(owner);
+    let _ = fs::remove_file(gateway);
     if service.bridge.is_some() {
         let _ = fs::remove_file(bridge);
     }

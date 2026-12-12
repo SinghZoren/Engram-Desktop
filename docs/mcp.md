@@ -1,6 +1,8 @@
-# Connect a local MCP client
+# Legacy shared stdio bridge
 
-ENGRAM uses the [official Rust MCP SDK](https://docs.rs/rmcp/) over stdio. There is no remote transport. The server executable is a client of the existing Core.
+For personal assistants, prefer the [scoped gateway](gateway.md). It supports Streamable HTTP and scoped stdio. This document covers the original nine-tool shared bridge.
+
+ENGRAM uses the [official Rust MCP SDK](https://docs.rs/rmcp/) over stdio. This legacy executable accepts only stdio. The server executable is a client of the existing Core.
 
 1. Stop a normal Core before switching modes. Run `engram-daemon --mcp` in a terminal, or `engram daemon start --mcp` with both binaries together. Leave it running.
 2. Add the absolute path to `engram-mcp` (Windows uses `engram-mcp.exe`) as a stdio server in a trusted client. The working directory is irrelevant. If using a custom ENGRAM_HOME, set the same absolute path in the client's environment.

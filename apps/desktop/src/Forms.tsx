@@ -1,3 +1,5 @@
+import { Pair, Details, LocalForm, Manual } from "./Connections";
+import { method } from "./model";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, FlaskConical, Monitor, Trash2 } from "lucide-react";
 import { Dialog } from "./components/ui/dialog";
@@ -81,6 +83,15 @@ function TaskDetails({ id }: { id: string }) {
         </div>
         <progress value={t.progress} max={100} />
       </div>
+      {agent?.capabilities === "manual" && t.status === "queued" && (
+        <Manual task={t} />
+      )}
+      {agent?.capabilities === "pickup" && t.status === "queued" && (
+        <p>
+          Awaiting pickup. The assistant must check its inbox to claim this
+          task.
+        </p>
+      )}
       {result && (
         <div className="well">
           {result.previous && (
@@ -91,6 +102,15 @@ function TaskDetails({ id }: { id: string }) {
           )}
           <strong>{result.simulated ? "Simulated result" : "Result"}</strong>
           <div className="copy">{result.summary}</div>
+          {result.verified === false && (
+            <p>
+              {result.manual ? "Entered manually" : "Submitted by connection"} ·
+              Unverified
+            </p>
+          )}
+          {result.artifact && (
+            <p className="copy">Artifact · {result.artifact}</p>
+          )}
           {result.model && (
             <p>
               {result.model} · {result.input_tokens ?? "—"} input ·{" "}
@@ -126,7 +146,9 @@ function TaskDetails({ id }: { id: string }) {
           </Button>
         )}
         {(["queued", "blocked", "waiting_for_approval"].includes(t.status) ||
-          (t.status === "running" && agent?.provider === "mock")) && (
+          (t.status === "running" &&
+            (agent?.provider === "mock" ||
+              agent?.capabilities === "pickup"))) && (
           <Button
             variant="destructive"
             disabled={busy}
@@ -184,6 +206,12 @@ function Review({ id }: { id: string }) {
             </>
           ) : (
             <p>Waiting for task context…</p>
+          )}
+          {a.risk.startsWith("Send") && (
+            <div className="notice">
+              Check the destination before sharing task details and previous
+              results. Servers can use cloud models and tools.
+            </div>
           )}
           {a.risk.startsWith("Paid") && (
             <div className="notice">
@@ -267,7 +295,11 @@ function Search() {
 }
 function Content({ title, id }: { title: Modal; id: string }) {
   const { d, ws, busy, run, open, go, close, change, shutdown } = useUI();
-  const workers = d.agents.filter(eligible);
+  const workers = d.agents.filter(
+    (a) =>
+      eligible(a) ||
+      (title === "Post message" && a.enabled && a.capabilities === "inbox"),
+  );
   const [provider, setProvider] = useState("mock"),
     [worker, setWorker] = useState(
       workers.find((a) => a.id === id)?.id || workers[0]?.id || "",
@@ -276,12 +308,23 @@ function Content({ title, id }: { title: Modal; id: string }) {
   const [history, setHistory] = useState<Revision[]>([]);
   const [key] = useState(() => crypto.randomUUID());
   const m = d.memory.find((x) => x.id === id);
+  const [expected] = useState(() => String(m?.updated));
+  const selected = workers.find((a) => a.id === worker);
+  const personal = d.connections?.find((c) => c.agent === worker);
   useEffect(() => {
     if (title === "Memory details")
       void call<Revision[]>(ws, { op: "history", id })
         .then(setHistory)
         .catch(() => setHistory([]));
   }, [id, ws, title]);
+  if (title === "Connect assistant") return <Pair platform={id} />;
+  if (title === "Local model") return <LocalForm id={id} />;
+  if (
+    title === "Connection details" ||
+    title === "Revoke access" ||
+    (title === "Agent details" && d.connections?.some((c) => c.agent === id))
+  )
+    return <Details id={id} revoke={title === "Revoke access"} />;
   if (title === "Search") return <Search />;
   if (title === "Review request") return <Review id={id} />;
   if (title === "Task details") return <TaskDetails id={id} />;
@@ -337,7 +380,7 @@ function Content({ title, id }: { title: Modal; id: string }) {
           <div>
             <h2>{a.name}</h2>
             <p>
-              {providers[a.provider]} {a.model}
+              {method(a)} {a.model}
             </p>
           </div>
         </div>
@@ -381,11 +424,15 @@ function Content({ title, id }: { title: Modal; id: string }) {
   )
     return (
       <div className="stack">
-        <p>
-          Add an enabled worker first. Simulated agents run locally without a
-          key.
-        </p>
-        <Button onClick={() => open("Add agent")}>Add agent</Button>
+        <p>Connect an assistant with task permissions or add a worker.</p>
+        {ws === "local" && (
+          <Button onClick={() => open("Connect assistant")}>
+            Connect assistant
+          </Button>
+        )}
+        <Button variant="outline" onClick={() => open("Add agent")}>
+          Add agent
+        </Button>
       </div>
     );
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -448,7 +495,10 @@ function Content({ title, id }: { title: Modal; id: string }) {
         "Memory submitted",
       );
     if (title === "Memory details")
-      void run({ op: "edit", id, content }, "Memory updated");
+      void run(
+        { op: "edit_revision", id, content, expected },
+        "Memory updated",
+      );
   };
   const assignment = (
     <Field name="Assign to">
@@ -459,7 +509,7 @@ function Content({ title, id }: { title: Modal; id: string }) {
       >
         {workers.map((a) => (
           <option key={a.id} value={a.id}>
-            {a.name} · {providers[a.provider]}
+            {a.name} · {method(a)}
           </option>
         ))}
       </select>
@@ -537,7 +587,7 @@ function Content({ title, id }: { title: Modal; id: string }) {
                 />
               </Field>
               <p>
-                Set your provider key in Settings. Every API call requires
+                Set your provider key in API Workers. Every API call requires
                 approval and may incur charges.
               </p>
             </>
@@ -587,13 +637,20 @@ function Content({ title, id }: { title: Modal; id: string }) {
               </select>
             </Field>
           )}
-          {workers.find((a) => a.id === worker)?.provider === "mock" ? (
+          {personal && (
+            <p>
+              {personal.mode === "manual"
+                ? "Open the task after creation to copy the handoff."
+                : "The assistant needs to pick up this assignment. It will see the task and any previous result."}
+            </p>
+          )}
+          {selected?.provider === "mock" || personal ? (
             <label className="row">
               <input type="checkbox" name="approval" />
               Require approval before running
             </label>
           ) : (
-            <p>Each paid API call requires your approval.</p>
+            <p>Each model request requires your approval.</p>
           )}
         </>
       )}
@@ -626,8 +683,8 @@ function Content({ title, id }: { title: Modal; id: string }) {
             </Field>
           )}
           <p>
-            One unfinished run per automation. Model calls still require
-            approval.
+            One unfinished run per automation. Approve model calls and assistant
+            deliveries before release.
           </p>
         </>
       )}
@@ -644,7 +701,9 @@ function Content({ title, id }: { title: Modal; id: string }) {
               ))}
             </select>
           </Field>
-          <p>Internal notes stay in Communications and do not start a task.</p>
+          <p>
+            Notes are visible to the selected inbox. They do not start tasks.
+          </p>
         </>
       )}
       {["Post message", "Add memory", "Memory details"].includes(title) && (
@@ -726,7 +785,10 @@ function Content({ title, id }: { title: Modal; id: string }) {
 export function Forms({ title, id }: { title: Modal; id: string }) {
   const { close, issue } = useUI();
   return (
-    <Dialog title={title} onClose={close}>
+    <Dialog
+      title={title === "Add agent" ? "Add worker" : title}
+      onClose={close}
+    >
       <Content title={title} id={id} />
       {issue && (
         <div className="notice mt-4" role="alert">

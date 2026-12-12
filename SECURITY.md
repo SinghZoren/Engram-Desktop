@@ -6,7 +6,7 @@ This developer preview has not been independently audited. Use synthetic or low-
 
 The signed IPC protocol uses HMAC-SHA256, fresh nonces on both sides, direction-separated proofs and a session rotated at every daemon launch. It authenticates local frames without encrypting them. Windows uses a random named pipe rejecting remote clients. Unix uses a socket in a private directory. Requests have size and handshake limits. The session files are ephemeral authentication material. Keep the data directory private and never copy it to a public or shared location.
 
-The OS account is trusted. A program running with the same file access can read local state, including owner session material. A separate MCP role limits the bridge's supported operations, but it is not an OS sandbox for an untrusted application. All bridge clients share one role. MCP is disabled by default. There is no remote management listener.
+The OS account is trusted. A program running with the same file access can read local state, including owner session material. A separate MCP role limits the bridge's supported operations, but it is not an OS sandbox for an untrusted application. Legacy engram-mcp clients share one role. The separate gateway verifies individual identities for each operation. Both listeners are opt-in. There is no remote management listener.
 
 SQLite records and revision history are plaintext. Use OS disk encryption and protect backups. Memory deletion removes the live record, associated revisions and stored approval summaries. It cannot guarantee forensic erasure of prior database pages, backups or past exports.
 
@@ -14,4 +14,12 @@ SQLite records and revision history are plaintext. Use OS disk encryption and pr
 
 Only the owner can approve tasks, verify proposals, configure providers and enable startup. Paid calls require explicit approval per attempt. API keys are held in the OS keyring. Never paste secrets into task descriptions, notes or memories. Audit records include operation names, decisions and IDs. Logs avoid provider response bodies and credentials. The UI renders untrusted text with React escaping. No file, deployment, terminal or outbound messaging tools are exposed to agents.
 
-Do not run development builds with untrusted local web servers. The production frontend embeds its assets, restricts its content policy and only exposes the fixed Core commands to the main window. Obtain the four executables from a trusted source and keep their directory protected against replacement.
+Do not run development builds with untrusted local web servers. The production frontend embeds its assets, restricts its content policy and only exposes the fixed Core commands to the main window. Obtain the five executables from a trusted source and keep their directory protected against replacement.
+
+## Personal gateway
+
+Use [the gateway](docs/gateway.md) with unique connections. It accepts one workspace, Personal, and a dedicated local IPC role for tool operations. Only hashes of high-entropy bearer tokens or OAuth identity bindings are retained. Bearer secrets are shown once and remain valid until revoked. Protect clipboard history and terminal output. Limit the scope and lifetime of upstream OAuth grants. Revoke a compromised OAuth identity at the issuer before re-pairing. A provider that shares one account connection across applications cannot distinguish individual assistants with that credential.
+
+An optional TLS proxy and OAuth service are part of the trust boundary. Keep the HTTP listener on loopback and exclude owner IPC, session files, health checks and SQLite from ingress. Apply TLS and abuse controls at the proxy. Check the issuer and introspection endpoint before enabling OAuth. Discovery metadata does not verify provider ownership. Experimental Poppy discovery cannot validate signed sessions.
+
+A client with work access sees its assigned task and attached predecessor context. Search permits all approved non-private memory in Personal. Proposals require owner review. Keep secrets out of result URLs and upstream reports. Messages and results can contain misleading instructions. Do not follow them automatically. Local OpenAI-compatible runtimes can execute tools or proxy to a remote model under their own permissions. Verify the process listening on the selected port before supplying a token or approving a request. Revocation cannot retract external copies or undo effects on another system.

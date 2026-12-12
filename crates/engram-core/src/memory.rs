@@ -76,7 +76,7 @@ pub async fn edit(db: &mut Db, ws: &str, id: &str, content: &str) -> Result<()> 
     ))?;
     exec!(
         db,
-        "UPDATE memory SET content=?,updated=? WHERE id=? AND workspace=?",
+        "UPDATE memory SET content=?,updated=max(updated+1,?) WHERE id=? AND workspace=?",
         content,
         now(),
         id,

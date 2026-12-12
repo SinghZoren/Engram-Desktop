@@ -56,7 +56,9 @@ impl NewTask {
             blocked = state != "completed";
         }
         let id = uid();
-        let gate = self.approval || provider != "mock";
+        let gate = self.approval
+            || !matches!(provider.as_str(), "mock" | "personal")
+            || (origin == "automation" && provider == "personal");
         let (status, detail) = if blocked {
             (
                 "blocked",
@@ -69,7 +71,14 @@ impl NewTask {
         } else if gate {
             ("waiting_for_approval", "Review required")
         } else {
-            ("queued", "Ready for dispatch")
+            (
+                "queued",
+                if provider == "personal" {
+                    "Waiting for pickup"
+                } else {
+                    "Ready for dispatch"
+                },
+            )
         };
         exec!(
             db,
@@ -104,7 +113,22 @@ impl NewTask {
 }
 async fn request_run(db: &mut Db, ws: &str, id: &str) -> Result<()> {
     let (title,name,provider,model,origin):(String,String,String,String,String)=sqlx::query_as("SELECT t.title,a.name,a.provider,a.model,t.origin FROM tasks t JOIN agents a ON t.agent=a.id WHERE t.id=? AND t.workspace=?").bind(id).bind(ws).fetch_one(&mut *db).await?;
-    let risk = if provider == "mock" {
+    let risk = if provider == "external" {
+        let (runtime, port): (String, Option<i64>) = sqlx::query_as(
+            "SELECT runtime,port FROM agents WHERE id=(SELECT agent FROM tasks WHERE id=?)",
+        )
+        .bind(id)
+        .fetch_one(&mut *db)
+        .await?;
+        if runtime.is_empty() {
+            "Release personal assignment".into()
+        } else {
+            format!(
+                "Send to {runtime} · 127.0.0.1:{} · {model}",
+                port.unwrap_or_default()
+            )
+        }
+    } else if provider == "mock" {
         "Run simulated task".to_string()
     } else {
         format!("Paid {provider} API · {model} · up to 1,024 output tokens")
@@ -123,7 +147,7 @@ async fn request_run(db: &mut Db, ws: &str, id: &str) -> Result<()> {
 pub async fn cancel(db: &mut Db, ws: &str, id: &str, owner: bool) -> Result<()> {
     changed(exec!(
         db,
-        "UPDATE tasks SET status='cancelled',updated=?,finished=?,detail='Cancelled' WHERE id=? AND workspace=? AND (? OR origin='mcp') AND (status IN ('queued','blocked','waiting_for_approval') OR (status='running' AND agent IN (SELECT id FROM agents WHERE provider='mock')))",
+        "UPDATE tasks SET status='cancelled',updated=?,finished=?,detail='Cancelled' WHERE id=? AND workspace=? AND (? OR origin='mcp') AND (status IN ('queued','blocked','waiting_for_approval') OR (status='running' AND (agent IN (SELECT id FROM agents WHERE provider='mock') OR agent IN (SELECT agent FROM connections))))",
         now(),
         now(),
         id,
@@ -192,10 +216,14 @@ impl Core {
     }
     async fn dispatch(&self, jobs: &mut tokio::task::JoinSet<Result<()>>) -> Result<Duration> {
         let mut tx = self.pool.begin().await?;
-        let (delay, fired) = automation::due(&mut tx).await?;
+        let (mut delay, fired) = automation::due(&mut tx).await?;
+        let (lease, expired) = inbox::recover(&mut tx).await?;
+        if let Some(time) = lease {
+            delay = delay.min(Duration::from_millis((time - now()).max(1) as u64));
+        }
         let mut batch = vec![];
         while jobs.len() + batch.len() < 3 {
-            let next=sqlx::query_as::<_,Job>("SELECT t.*,a.provider,a.model,p.report AS previous FROM tasks t JOIN agents a ON a.id=t.agent LEFT JOIN tasks p ON p.id=t.parent WHERE t.status='queued' AND a.enabled=1 AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.agent=t.agent AND r.status='running') ORDER BY t.priority DESC,t.created,t.rowid LIMIT 1").fetch_optional(&mut *tx).await?;
+            let next=sqlx::query_as::<_,Job>("SELECT t.*,a.provider,a.runtime,a.port,a.uses_key,a.model,p.report AS previous FROM tasks t JOIN agents a ON a.id=t.agent LEFT JOIN tasks p ON p.id=t.parent WHERE t.status='queued' AND a.enabled=1 AND a.id NOT IN (SELECT agent FROM connections) AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.agent=t.agent AND r.status='running') ORDER BY t.priority DESC,t.created,t.rowid LIMIT 1").fetch_optional(&mut *tx).await?;
             let Some(mut job) = next else { break };
             changed(exec!(
                 tx,
@@ -208,7 +236,7 @@ impl Core {
             batch.push(job);
         }
         tx.commit().await?;
-        if !batch.is_empty() || fired {
+        if !batch.is_empty() || fired || expired {
             self.notify()
         }
         for job in batch {
@@ -230,10 +258,17 @@ impl Core {
             }
             sleep(Duration::from_millis(delay)).await;
         }
-        let adapter = agents::adapter(&job.provider)?;
-        let result = timeout(Duration::from_secs(50), adapter.invoke(&job))
-            .await
-            .unwrap_or_else(|_| Err(anyhow::anyhow!("Worker timed out")));
+        let adapter = agents::adapter(if job.runtime.is_empty() {
+            &job.provider
+        } else {
+            "local"
+        })?;
+        let result = timeout(
+            Duration::from_secs(if job.runtime.is_empty() { 50 } else { 180 }),
+            adapter.invoke(&job),
+        )
+        .await
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("Worker timed out")));
         let mut tx = self.pool.begin().await?;
         match result {
             Ok(mut report) => {
@@ -250,7 +285,7 @@ impl Core {
                     &job.id
                 );
                 if n == 1 {
-                    complete(&mut tx, &job).await?;
+                    complete(&mut tx, &job.workspace, &job.id).await?;
                 }
             }
             Err(error) => {
@@ -278,12 +313,15 @@ impl Core {
         Ok(())
     }
 }
-async fn complete(db: &mut Db, job: &Job) -> Result<()> {
-    let ws = &job.workspace;
+pub(super) async fn complete(db: &mut Db, ws: &str, task: &str) -> Result<()> {
+    let automation: Option<String> = sqlx::query_scalar("SELECT automation FROM tasks WHERE id=?")
+        .bind(task)
+        .fetch_one(&mut *db)
+        .await?;
     let children = sqlx::query_as::<_, (String, bool)>(
         "SELECT id,gated FROM tasks WHERE parent=? AND status='blocked'",
     )
-    .bind(&job.id)
+    .bind(task)
     .fetch_all(&mut *db)
     .await?;
     for (child, gate) in children {
@@ -298,18 +336,25 @@ async fn complete(db: &mut Db, job: &Job) -> Result<()> {
             now(),
             &child
         );
-        handoff(db, ws, &job.id, &child).await?;
+        handoff(db, ws, task, &child).await?;
         if gate {
             request_run(db, ws, &child).await?;
         }
     }
     let next: Option<String> = sqlx::query_scalar("SELECT followup FROM tasks WHERE id=?")
-        .bind(&job.id)
+        .bind(task)
         .fetch_one(&mut *db)
         .await?;
-    if let Some(agent) = next {
+    if let Some(agent) = next
+        && !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM connections WHERE agent=? AND revoked IS NOT NULL)",
+        )
+        .bind(&agent)
+        .fetch_one(&mut *db)
+        .await?
+    {
         let id = uid();
-        let cloud: bool = sqlx::query_scalar("SELECT provider<>'mock' FROM agents WHERE id=?")
+        let cloud: bool = sqlx::query_scalar("SELECT provider<>'mock' AND id NOT IN(SELECT agent FROM connections) FROM agents WHERE id=?")
             .bind(&agent)
             .fetch_one(&mut *db)
             .await?;
@@ -326,14 +371,14 @@ async fn complete(db: &mut Db, job: &Job) -> Result<()> {
             now(),
             now(),
             cloud,
-            &job.id
+            task
         );
-        handoff(db, ws, &job.id, &id).await?;
+        handoff(db, ws, task, &id).await?;
         if cloud {
             request_run(db, ws, &id).await?;
         }
     }
-    if job.automation.is_none() {
+    if automation.is_none() {
         automation::completed(db, ws).await?;
     }
     Ok(())

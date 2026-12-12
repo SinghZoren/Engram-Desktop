@@ -4,18 +4,25 @@ import { createContext, useContext } from "react";
 export type Workspace = "local" | "demo";
 export const pages = [
   "Overview",
-  "Agents",
+  "Agent Inbox",
   "Tasks",
-  "Communications",
+  "Team Collaboration",
   "Memory",
   "Automations",
   "Approvals",
+  "Personal Agents",
+  "API Workers",
+  "Connections",
   "Settings",
 ] as const;
 export type Page = (typeof pages)[number];
 export type Modal =
   | "New task"
   | "Add agent"
+  | "Connect assistant"
+  | "Connection details"
+  | "Local model"
+  | "Revoke access"
   | "Task details"
   | "Agent details"
   | "Add memory"
@@ -35,6 +42,8 @@ export type Agent = {
   model: string;
   enabled: number;
   capabilities: string;
+  runtime?: string;
+  port?: number;
 };
 export type Task = {
   id: string;
@@ -87,7 +96,22 @@ export type Approval = {
   created: number;
   decided: number;
 };
+export type Connection = {
+  agent: string;
+  platform: string;
+  mode: string;
+  scopes: string;
+  declared: string;
+  created: number;
+  authenticated: number | null;
+  active: number | null;
+  revoked: number | null;
+  observed: string | null;
+  checked: number | null;
+  inspected: number | null;
+};
 export type Data = {
+  connections?: Connection[];
   revision: string;
   version: string;
   uptime: number;
@@ -99,6 +123,9 @@ export type Data = {
   messages: {
     id: number;
     sender: string;
+    delivered?: number | null;
+    acknowledged?: number | null;
+    failed?: number | null;
     recipient: string;
     task: string | null;
     time: number;
@@ -147,7 +174,18 @@ export const providers: Record<string, string> = {
   external: "External profile",
 };
 export const eligible = (a: Agent) =>
-  Boolean(a.enabled && a.capabilities.includes("invoke"));
+  Boolean(
+    a.enabled &&
+    (a.capabilities.includes("invoke") ||
+      ["pickup", "manual"].includes(a.capabilities)),
+  );
+export const method = (a: Agent) =>
+  a.runtime ||
+  (a.capabilities === "pickup"
+    ? "Inbox pickup"
+    : a.capabilities === "manual"
+      ? "Manual handoff"
+      : providers[a.provider]);
 export const call = <T = unknown>(workspace: Workspace, request: Command) =>
   invoke<T>("rpc", { workspace, request });
 export const when = (time: number) =>

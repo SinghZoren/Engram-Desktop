@@ -105,3 +105,86 @@ test("review can reject a memory proposal without executing its text", async () 
   await user.click(screen.getByRole("button", { name: "Reject" }));
   expect(received[0]).toEqual({ op: "decide", id: "request", allow: false });
 });
+
+test("a Dot defaults to manual handoff, separate from developer credentials", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: /ChatGPT Dot/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.queryByPlaceholderText("API key")).toBeNull();
+  await user.click(
+    dialog.getByRole("button", { name: "Create handoff inbox" }),
+  );
+  expect(received).toContainEqual(
+    expect.objectContaining({
+      op: "pair",
+      mode: "manual",
+      platform: "dots",
+      scopes: ["inbox", "work"],
+    }),
+  );
+});
+test("Grok Bot can pair with a scoped token without granting memory by default", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: /Grok Bot/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.selectOptions(dialog.getByRole("combobox"), "token");
+  await user.click(dialog.getByRole("button", { name: "Generate token" }));
+  expect(received).toContainEqual(
+    expect.objectContaining({
+      op: "pair",
+      mode: "token",
+      platform: "grok",
+      scopes: ["inbox", "work"],
+    }),
+  );
+});
+test("Muse offers a manual handoff and explains connector approval", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: /Meta Muse/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getAllByRole("option")).toHaveLength(1);
+  expect(dialog.getByText(/signed Poppy sessions/)).toBeTruthy();
+});
+test("shared messages render as data and can be filtered by delivery", async () => {
+  data.messages = [
+    {
+      id: 7,
+      sender: "user",
+      recipient: "test",
+      task: null,
+      kind: "note",
+      content: "<b>Test note</b>",
+      time: 3,
+      failed: 4,
+    },
+    {
+      id: 8,
+      sender: "test",
+      recipient: "user",
+      task: null,
+      kind: "result",
+      content: "Example answer",
+      time: 5,
+    },
+  ];
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByText("Agent Inbox"));
+  expect(screen.getByText("Example answer")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Failed" }));
+  expect(screen.getByText("<b>Test note</b>")).toBeTruthy();
+  expect(screen.queryByText("Example answer")).toBeNull();
+});
+test("the runtime selector opens the selected loopback adapter", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByText("Local model"));
+  const form = within(screen.getByRole("dialog"));
+  await user.click(form.getByRole("button", { name: "OpenClaw" }));
+  expect(form.getByDisplayValue("18789")).toBeTruthy();
+  expect(form.getByDisplayValue("openclaw/main")).toBeTruthy();
+  expect(received).toEqual([]);
+});

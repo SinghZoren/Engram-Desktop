@@ -2,7 +2,7 @@
 
 ## Portable build
 
-Extract all four executables into one user-owned directory. On Windows run **engram-desktop.exe**. On Unix run **engram-desktop** from the build folder. The desktop connects to an existing Core or starts its sibling daemon when needed. A version mismatch or missing binary should be diagnosed by running the daemon directly in a terminal.
+Extract all five executables into one user-owned directory. On Windows run **engram-desktop.exe**. On Unix run **engram-desktop** from the build folder. The desktop connects to an existing Core or starts its sibling daemon when needed. A version mismatch or missing binary should be diagnosed by running the daemon directly in a terminal.
 
 No system service is required. Closing a window leaves Core running. **Settings → Stop Core** or `engram daemon stop` stops it for all clients using that data directory. Stop Core before replacing binaries. If an invocation is interrupted, review the provider's account history before retrying.
 

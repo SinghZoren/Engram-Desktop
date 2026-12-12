@@ -2,6 +2,9 @@ import { useEffect, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   LayoutDashboard,
+  Inbox,
+  Users,
+  Unplug,
   Bot,
   SquareCheckBig,
   MessagesSquare,
@@ -38,19 +41,24 @@ import { Forms } from "./Forms";
 import type { Command } from "./commands";
 const icons = [
   LayoutDashboard,
-  Bot,
+  Inbox,
   SquareCheckBig,
   MessagesSquare,
   Layers3,
   Workflow,
   ShieldCheck,
+  Users,
+  Bot,
+  Unplug,
   Settings,
 ];
 const actions: Partial<Record<Page, Modal>> = {
   Overview: "New task",
-  Agents: "Add agent",
+  "API Workers": "Add agent",
+  "Personal Agents": "Connect assistant",
+  "Agent Inbox": "Post message",
   Tasks: "New task",
-  Communications: "Post message",
+  "Team Collaboration": "Post message",
   Memory: "Add memory",
   Automations: "New automation",
 };
@@ -192,8 +200,17 @@ export default function App() {
     );
   const count = pending(data).length,
     action = actions[page];
-  const nav = (p: Page, i: number) => {
-    const Icon = icons[i];
+  const unread = data.messages.filter(
+    (m) =>
+      m.recipient !== "user" &&
+      !m.failed &&
+      !m.acknowledged &&
+      data.connections?.some(
+        (c) => c.agent === m.recipient && c.mode !== "manual",
+      ),
+  ).length;
+  const nav = (p: Page) => {
+    const Icon = icons[pages.indexOf(p)];
     return (
       <button
         title={p}
@@ -203,6 +220,7 @@ export default function App() {
       >
         <Icon />
         <span>{p}</span>
+        {p === "Agent Inbox" && unread > 0 && <b>{unread}</b>}
         {p === "Approvals" && count > 0 && <b>{count}</b>}
       </button>
     );
@@ -228,7 +246,7 @@ export default function App() {
         <aside>
           <div className="brand">
             <Mark />
-            <span>ENGRAM</span>
+            <span>Engram</span>
           </div>
           <button
             className="workspace"
@@ -243,11 +261,11 @@ export default function App() {
           </button>
           <nav>
             <small>Workspace</small>
-            {pages.slice(0, 5).map(nav)}
-            <small>Control</small>
-            {pages.slice(5, 7).map((p, i) => nav(p, i + 5))}
+            {pages.slice(0, 7).map(nav)}
+            <small>Integrations</small>
+            {pages.slice(7, 10).map(nav)}
           </nav>
-          <nav className="mt-auto">{nav("Settings", 7)}</nav>
+          <nav className="mt-auto">{nav("Settings")}</nav>
           <button
             className="health"
             title="Core status"
@@ -292,7 +310,13 @@ export default function App() {
             <article>
               <div className="row between page-title">
                 <div className="row">
-                  <h1>{page}</h1>
+                  <h1>
+                    {page === "Overview" &&
+                    ws === "local" &&
+                    !data.agents.length
+                      ? "Connect your first assistant"
+                      : page}
+                  </h1>
                   {ws === "demo" && (
                     <span className="tag amber">Demo mode</span>
                   )}
@@ -311,12 +335,14 @@ export default function App() {
                       </Button>
                     )
                   )}
-                  {action && (
-                    <Button onClick={() => open(action)}>
-                      <Plus />
-                      {action}
-                    </Button>
-                  )}
+                  {action &&
+                    !(ws === "demo" && page === "Personal Agents") &&
+                    !(page === "Overview" && !data.agents.length) && (
+                      <Button onClick={() => open(action)}>
+                        <Plus />
+                        {page === "API Workers" ? "Add worker" : action}
+                      </Button>
+                    )}
                 </div>
               </div>
               {issue && !modal && (

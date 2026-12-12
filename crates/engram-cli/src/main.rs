@@ -21,12 +21,44 @@ enum Action {
     Tasks(Tasks),
     #[command(subcommand)]
     Memory(Memory),
+    #[command(subcommand)]
+    Personal(Personal),
     Approvals,
     Decide {
         id: String,
         #[arg(long)]
         approve: bool,
     },
+}
+#[derive(Subcommand)]
+enum Personal {
+    Gateway {
+        action: String,
+        #[arg(long, default_value = "")]
+        public_url: String,
+        #[arg(long, default_value_t = 42731)]
+        port: u16,
+    },
+    /// Create a scoped identity and show its access token once on stdout.
+    Pair {
+        name: String,
+        #[arg(long, default_value = "custom")]
+        platform: String,
+        #[arg(long, default_value = "token")]
+        mode: String,
+        #[arg(long, value_delimiter = ',', default_value = "inbox,work")]
+        scopes: Vec<String>,
+        #[arg(long, default_value = "")]
+        issuer: String,
+        #[arg(long, default_value = "")]
+        subject: String,
+        #[arg(long, default_value = "")]
+        client: String,
+    },
+    Revoke {
+        id: String,
+    },
+    Inbox,
 }
 #[derive(Subcommand)]
 enum Daemon {
@@ -114,6 +146,45 @@ async fn main() -> Result<()> {
             ensure!(p.status()?.success(), "Core failed to start");
             return Ok(());
         }
+        Action::Personal(action) => match action {
+            Personal::Pair {
+                name,
+                platform,
+                mode,
+                scopes,
+                issuer,
+                subject,
+                client,
+            } => Command::Pair {
+                name,
+                platform,
+                mode,
+                scopes,
+                issuer,
+                subject,
+                client,
+            },
+            Personal::Revoke { id } => Command::Revoke { id },
+            Personal::Gateway {
+                action,
+                port,
+                public_url,
+            } => Command::BridgeConfig {
+                action,
+                port,
+                public_url,
+            },
+            Personal::Inbox => {
+                let s = ipc::call(&dir, Role::Owner, &ws, Command::Snapshot).await?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({"connections":s["connections"],"messages":s["messages"]})
+                    )?
+                );
+                return Ok(());
+            }
+        },
         Action::Demo => {
             ws = "demo".into();
             Command::Demo
