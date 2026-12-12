@@ -18,6 +18,6 @@ These are individual observations. A prior build measured 11.43 MiB, 303 ms to s
 
 ## Reproduction
 
-Build with `pnpm release`. From a PowerShell prompt at the root run `./tests/measure.ps1`. The script launches an isolated daemon, times startup with a stopwatch, samples Windows process counters and dispatches one mock task. The short session-publication wait uses 5 ms sleeps. It leaves the synthetic database under target/measurement-* for inspection and stops the benchmark daemon. The launch metric excludes the subsequent CLI status round trip.
+Build with `cargo build --locked --release`. From a PowerShell prompt at the root run `./tests/measure.ps1`. The script launches an isolated daemon, times startup with a stopwatch, samples Windows process counters and dispatches one mock task. The short session-publication wait uses 5 ms sleeps. It leaves the synthetic database under target/measurement-* for inspection and stops the benchmark daemon. The launch metric excludes the subsequent CLI status round trip.
 
 For the cross-platform storage check run `cargo run --release -p engram-core --example measure`. This uses a temporary local database, one connection and the real Core permission and query paths. Timings exclude IPC and compilation.

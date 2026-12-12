@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 216 108" fill="none" role="img" aria-label="Engram">
+  <defs>
+    <linearGradient id="ember" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#ffcf9f"/>
+      <stop offset=".48" stop-color="#ff9155"/>
+      <stop offset="1" stop-color="#ec4354"/>
+    </linearGradient>
+    <ellipse id="orbit" rx="49" ry="33"/>
+    <g id="weave">
+      <use xlink:href="#orbit"/>
+      <use xlink:href="#orbit" transform="rotate(7.5)"/>
+      <use xlink:href="#orbit" transform="rotate(15)"/>
+      <use xlink:href="#orbit" transform="rotate(22.5)"/>
+      <use xlink:href="#orbit" transform="rotate(30)"/>
+      <use xlink:href="#orbit" transform="rotate(37.5)"/>
+    </g>
+    <mask id="rings">
+      <g stroke="#fff" stroke-width="1.05" transform="translate(108 54)">
+        <use xlink:href="#weave"/>
+        <use xlink:href="#weave" transform="rotate(45)"/>
+        <use xlink:href="#weave" transform="rotate(90)"/>
+        <use xlink:href="#weave" transform="rotate(135)"/>
+      </g>
+    </mask>
+  </defs>
+  <ellipse cx="108" cy="54" rx="102" ry="23" stroke="#9698ab" stroke-opacity=".36"/>
+  <circle cx="17" cy="64.4" r="2.5" fill="#ff955f"/>
+  <circle cx="199" cy="43.6" r="2.5" fill="#fa6a59"/>
+  <circle cx="108" cy="54" r="35" fill="#211820"/>
+  <rect x="58" y="4" width="100" height="100" mask="url(#rings)" fill="url(#ember)"/>
+  <path transform="translate(90 38)" fill="url(#ember)" d="M0 10 19 0 36 9 29 13 19 8 7 14zm0 9 19-10 17 9-7 4-10-5-12 6zm0 9 19-10 17 9-7 4-10-5-12 6z"/>
+</svg>

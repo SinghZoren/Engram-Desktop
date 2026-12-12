@@ -4,13 +4,13 @@ The Rust `engram-gateway` executable exposes thirteen tools through the [officia
 
 ## Local setup
 
-Open **Connections** in Personal, choose a port and start the gateway. Check status shows the loopback response. Only a gateway launched by this daemon can be stopped from the desktop. For terminal operation, start `engram-daemon` and use the following in a second shell with the binary directory on PATH.
+Open **More → Connections** in Personal, choose a port and start the gateway. Check status shows the loopback response. Only a gateway launched by this daemon can be stopped from the desktop. For terminal operation, start `engram-daemon` and use the following in a second shell with the binary directory on PATH.
 
 ```sh
 engram personal gateway start --port 42731
 engram personal gateway status --port 42731
-engram personal pair Atlas --scopes inbox,work,messages,propose
-engram personal pair Rowan --scopes inbox,work,search
+engram personal pair Claude --platform duet --scopes inbox,work,messages,propose
+engram personal pair Muse --platform muse --scopes inbox,work,search
 engram personal inbox
 ```
 
@@ -24,7 +24,7 @@ Use `engram personal revoke AGENT_ID` to revoke immediately and `engram personal
 
 No public listener, DNS registration or tunnel is created for you. This preview has had local tests only. Before exposing real data, review the tunnel operator, ingress policy, transport, quotas, retention and OAuth configuration.
 
-1. Keep the daemon socket, session files, database and gateway loopback port private. Configure the TLS service with a domain you control and a valid certificate. Set `ENGRAM_PUBLIC_URL=https://agents.example.org` in the gateway service environment or enter the origin in **Connections → Use an existing HTTPS proxy**. This value changes the accepted MCP Host and advertised URL. It never opens a firewall port.
+1. Keep the daemon socket, session files, database and gateway loopback port private. Configure the TLS service with a domain you control and a valid certificate. Set `ENGRAM_PUBLIC_URL=https://agents.example.org` in the gateway service environment or enter the origin in **More → Connections → Public origin for the next start**. This value changes the accepted MCP Host and advertised URL. It never opens a firewall port.
 2. Proxy only the MCP and discovery paths. Preserve the external Host and Authorization headers. Disable logging of credentials, query strings and bodies, disable caching and configure ingress limits. Exclude `/health`. Reject unexpected origins. For example, this Caddyfile assumes the default port and an existing TLS-capable host. Leave the Poppy path out until explicitly testing discovery.
 
 ```caddyfile
@@ -37,7 +37,9 @@ agents.example.org {
 }
 ```
 
-3. For OAuth use an external authorization server. Engram is the protected resource. The server handles user sign-in, consent, OAuth authorization code with PKCE, client registration appropriate to the assistant, refresh and revocation. Configure resource indicators, issue scope `engram` and target audience `https://agents.example.org/mcp`. The external service must provide [RFC 7662 introspection](https://www.rfc-editor.org/rfc/rfc7662) over HTTPS with a confidential client authenticated using HTTP Basic. This implementation follows the [MCP authorization model](https://modelcontextprotocol.io/specification/latest/basic/authorization). It does not supply an identity provider.
+3. For an assistant that supports bearer credentials, use its unique key from **Agents** in the secure connector form. Verify access from that assistant. The rest of this section covers optional OAuth and discovery.
+
+For OAuth use an external authorization server. Engram is the protected resource. The server handles user sign-in, consent, OAuth authorization code with PKCE, client registration appropriate to the assistant, refresh and revocation. Configure resource indicators, issue scope `engram` and target audience `https://agents.example.org/mcp`. The external service must provide [RFC 7662 introspection](https://www.rfc-editor.org/rfc/rfc7662) over HTTPS with a confidential client authenticated using HTTP Basic. This implementation follows the [MCP authorization model](https://modelcontextprotocol.io/specification/latest/basic/authorization). It does not supply an identity provider.
 
 | Service environment | Purpose |
 | --- | --- |
@@ -48,7 +50,7 @@ agents.example.org {
 | `ENGRAM_INTROSPECTION_SECRET` | Secret injected by the operator’s secret manager |
 | `ENGRAM_POPPY_DISCOVERY` | Set to `1` only for experimental discovery with an issuer |
 
-4. Start Core and the gateway with the intended configuration. Avoid putting client secrets in project files or command arguments. On the gateway host use **Personal Agents → platform → Remote MCP · OAuth** or the CLI below. Map the exact issuer, subject and requesting assistant’s OAuth client ID from your authorization service. Use a separate grant per inbox. Distinct assistants sharing the same three claims cannot have separate identities. The introspection client ID has a different role.
+4. Start Core and the gateway with the intended configuration. Avoid putting client secrets in project files or command arguments. On the gateway host use **Agents → platform → MCP · OAuth** or the CLI below. Map the exact issuer, subject and requesting assistant’s OAuth client ID from your authorization service. Use a separate grant per inbox. Distinct assistants sharing the same three claims cannot have separate identities. The introspection client ID has a different role.
 
 ```sh
 engram personal pair Research --platform duet --mode oauth --issuer https://auth.example.org --subject SUBJECT --client ASSISTANT_CLIENT_ID --scopes inbox,work,search
@@ -83,4 +85,4 @@ The gateway caps HTTP requests at 48 KiB, 32 concurrent requests, a 25-second ti
 
 ## Repeatable acceptance run
 
-After `cargo build --locked` run `node tests/gateway.mjs`. Add `--show` to open the isolated Windows desktop on the completed workflow. Use `--walkthrough` instead to also inspect the empty workspace and a live claim. Inspect Atlas and Rowan in Personal agents, the timeline under Agent Inbox, and the review’s dependency in task details. Close the desktop normally. The test checks that Core still responds, revokes Atlas during a live stdio session and confirms Rowan retains access. Each run uses a temporary directory and a dynamic loopback port, then discards the synthetic workspace. For release verification, set `ENGRAM_BIN_DIR` to the directory containing all five binaries.
+After `cargo build --locked` run `node tests/gateway.mjs`. Add `--show` to open the isolated Windows desktop on the completed workflow. Use `--walkthrough` instead to also inspect the empty workspace and a live claim. Inspect the simulated Claude and Muse profiles in Agents, the approved preference in Vault and their exchange in Messages. Close the desktop normally. The test checks that Core still responds, revokes the first identity during a live stdio session and confirms the second retains access. Each run uses a temporary directory and a dynamic loopback port, then discards the synthetic workspace. For release verification, set `ENGRAM_BIN_DIR` to the directory containing all five binaries.

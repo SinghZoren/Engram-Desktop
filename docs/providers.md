@@ -1,10 +1,10 @@
 # Provider connections
 
-For an existing assistant, use [Personal Agents](personal-agents.md). For direct workers, select **API Workers → Add worker**. Simulated workers are deterministic and free. External profiles are descriptive only. They cannot be assigned work. No consumer session, browser cookie or personal assistant is imported.
+For an existing assistant, use [Agents](personal-agents.md). For direct workers, select **More → API workers → Add worker**. Simulated workers are deterministic and free. External profiles are descriptive only. They cannot be assigned work. No consumer session, browser cookie or personal assistant is imported.
 
 ## API workers
 
-Use a new API worker only if you intend to send task context to the provider. Add a provider key in **API Workers** and enter a model ID that the account can access in **Add worker**. Each provider uses a single credential under the service name `org.engram.desktop` and account `openai` or `anthropic`. Credentials use Windows Credential Manager, macOS Keychain or Linux Secret Service via [keyring](https://docs.rs/keyring/3.6.3/keyring/). Remove a saved key in the system credential manager. No API key is stored in a normal database row. Registering a profile does not contact the provider or prove that its key works.
+Use a new API worker only if you intend to send task context to the provider. Add a provider key in **More → API workers** and enter a model ID that the account can access in **Add worker**. Each provider uses a single credential under the service name `org.engram.desktop` and account `openai` or `anthropic`. Credentials use Windows Credential Manager, macOS Keychain or Linux Secret Service via [keyring](https://docs.rs/keyring/3.6.3/keyring/). Remove a saved key in the system credential manager. No API key is stored in a normal database row. Registering a profile does not contact the provider or prove that its key works.
 
 - OpenAI uses [Responses](https://developers.openai.com/api/reference/resources/responses/methods/create/) with a bearer credential, instructions, structured task text, store disabled and max_output_tokens of 1024.
 - Anthropic uses [Messages](https://platform.claude.com/docs/en/api/messages/create) with x-api-key, anthropic-version 2023-06-01, a system instruction, a user message and max_tokens of 1024.
@@ -19,7 +19,7 @@ Declare only implemented operations in agents.rs. Validate identifiers, gate net
 
 ## Local workers and agent runtimes
 
-Open **API Workers**, choose a runtime and enter a unique worker name. Start the service separately. Select **Find models** to query the catalog or enter the model identifier manually. A saved worker is configured. Its first approved task tests actual inference. Local protocol fixtures passed. No installed model was invoked.
+Open **More → API workers**, choose a runtime and enter a unique worker name. Start the service separately. Select **Find models** to query the catalog or enter the model identifier manually. A saved worker is configured. Its first approved task tests actual inference. Local protocol fixtures passed. No installed model was invoked.
 
 ![Local worker form](local-worker.png)
 

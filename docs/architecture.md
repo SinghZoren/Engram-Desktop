@@ -11,10 +11,10 @@ MCP client → stdio → engram-mcp ─────┘                          
 
 ## Boundaries
 
-- **engram-protocol** defines the tagged commands, wire version, request framing, owner, gateway and legacy bridge credentials, endpoint discovery, and TypeScript command generator.
+- **engram-protocol** defines the tagged commands, wire version, request framing, owner, gateway and legacy bridge credentials, endpoint discovery and vault location.
 - **engram-daemon** locks the data directory, applies embedded migrations before publishing a session, runs Tokio with two runtime threads and accepts up to 48 concurrent local connections. It owns no WebView.
 - **engram-core** consolidates the permission boundary, SQLx transactions, memory service, adapters, scheduler, approval policy, demo import and startup control. One SQLite connection serializes writes. Foreign keys, STRICT tables, WAL and a five-second busy timeout are enabled. Network invocation runs outside database transactions.
-- **engram-cli** and **engram-desktop** use the owner protocol. The GPUI app runs IPC on a Tokio runtime. It loads a snapshot, waits for changes with `Watch`, and discards late replies after switching workspaces. Application data stays in Core. The desktop stores a small `desktop-dark` preference in the data directory. The alternate Tauri shell uses the same protocol.
+- **engram-cli** and **engram-desktop** use the owner protocol. The GPUI app runs IPC on a Tokio runtime. It loads a snapshot, waits for changes with `Watch`, and discards late replies after switching workspaces. Application data stays in Core. The desktop stores a small `desktop-light` preference in the profile. A vault move takes the exclusive Core lock, checkpoints SQLite and verifies the destination before switching the profile’s location record.
 - **engram-mcp** uses the official Rust SDK and the lower-privilege bridge session. It cannot escalate via tool parameters. See [the tool matrix](mcp.md).
 - **engram-gateway** uses Axum and the official MCP SDK for the scoped [Streamable HTTP and stdio interface](gateway.md). A separate local session allows only gateway operations. SQLite binds a proof to one live connection. Tool requests never select a workspace. The owner can manage a sibling gateway process or use a standalone service. A TLS proxy can expose the tool interface. There is no HTTP management listener.
 
@@ -36,6 +36,6 @@ A personal assignment bypasses direct dispatch. A queued task creates an inbox m
 
 A desktop edit must match the revision timestamp it opened. Updating a record advances that timestamp and creates a revision. FTS5 indexes changes via triggers and matches quoted token prefixes. The SQL scope and source predicate restrict results. The owner sees private and shared records. The bridge can see only approved shared entries. Proposals need an explicit decision and deletion requires a second action. A memory's kind is independent from review state. Memory search is explicit and no background embedding API is used. Future semantic retrieval must reuse the same authorization predicates.
 
-Dashboard snapshots cap tasks and messages at 120 each, events at 160, memory and approvals at 200 each, audit results at 50. Unfinished tasks are prioritized. CLI and legacy MCP task lists return up to 200 recent rows. Full task inspection by ID remains available. Signals are in-process and the database remains authoritative across restarts.
+Workspace snapshots cap tasks and messages at 120 each, events at 160, memory and approvals at 200 each, audit results at 50. Unfinished tasks are prioritized. CLI and legacy MCP task lists return up to 200 recent rows. Full task inspection by ID remains available. Signals are in-process and the database remains authoritative across restarts.
 
 See [the security boundary](../SECURITY.md), [development guide](development.md) and [implementation status](roadmap.md).

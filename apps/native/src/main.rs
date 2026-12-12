@@ -272,7 +272,11 @@ impl Ui {
             while let Ok(data) = recv.recv().await {
                 let _ = this.update(cx, |app, cx| {
                     if app.epoch == epoch {
+                        let opening_settings = app.data.is_null() && app.page == Page::Settings;
                         app.data = data;
+                        if opening_settings {
+                            app.read_startup(cx);
+                        }
                         app.memory_results = None;
                         cx.notify();
                     }
@@ -432,8 +436,13 @@ impl Ui {
                 self.gateway_form(cx);
                 self.bridge("detect", cx)
             } else if page == Page::Settings {
-                self.call(Command::Startup { enabled: None }, Reply::Startup, cx)
+                self.read_startup(cx)
             }
+        }
+    }
+    fn read_startup(&mut self, cx: &mut Context<Self>) {
+        if self.workspace == "local" && std::env::var_os("ENGRAM_HOME").is_none() {
+            self.call(Command::Startup { enabled: None }, Reply::Startup, cx);
         }
     }
     fn dispatch(&mut self, msg: Msg, w: &mut Window, cx: &mut Context<Self>) {

@@ -12,9 +12,9 @@ SQLite records and revision history are plaintext. Use OS disk encryption and pr
 
 ## Permissions and external data
 
-Only the owner can approve tasks, verify proposals, configure providers and enable startup. Paid calls require explicit approval per attempt. API keys are held in the OS keyring. Never paste secrets into task descriptions, notes or memories. Audit records include operation names, decisions and IDs. Logs avoid provider response bodies and credentials. The native GPUI view displays untrusted values as text. It never executes HTML or follows links from assistant messages. No file, deployment, terminal or outbound messaging tools are exposed to agents.
+Only the owner can approve tasks, verify proposals, configure providers and enable startup. Paid calls require explicit approval per attempt. API keys are held in the OS keyring. Never paste secrets into task descriptions, notes or memories. Audit records include operation names, decisions and IDs. Logs avoid provider response bodies and credentials. The native GPUI view displays untrusted values as text. It never executes HTML or follows links from assistant messages. Agents with messaging permission can send notes to other assistants in this workspace. Engram exposes no filesystem, terminal or deployment tools to them.
 
-Do not run development builds with untrusted local web servers. The production frontend embeds its assets, restricts its content policy and only exposes the fixed Core commands to the main window. Obtain the five executables from a trusted source and keep their directory protected against replacement.
+Do not run development builds with untrusted local web servers. The native desktop embeds its interface assets and uses typed commands to communicate with Core. Obtain the five executables from a trusted source and keep their directory protected against replacement.
 
 ## Personal gateway
 

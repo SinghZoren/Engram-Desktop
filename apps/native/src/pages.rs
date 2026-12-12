@@ -900,7 +900,7 @@ impl Ui {
         let mut view = col()
             .child(self.heading(
                 "Settings",
-                "Manage storage, appearance and this computer’s connection to Engram.",
+                "Your vault is stored on this computer. No Engram account is required.",
                 None,
                 cx,
             ))
@@ -969,31 +969,28 @@ impl Ui {
                 cx,
             ))
         }
-        if self.workspace == "local" {
-            if let Some(enabled) = self.startup {
-                view = view.child(self.setting(
-                    "Start Core at login",
-                    "Run the local service in the background for this user.",
-                    if enabled {
-                        "Disable startup"
-                    } else {
-                        "Enable startup"
-                    },
-                    Msg::Run(Command::Startup {
-                        enabled: Some(!enabled),
-                    }),
-                    cx,
-                ))
-            } else {
-                view = view.child(
-                    label(
-                        "Login startup unavailable for this installation.",
-                        k.muted,
-                        13.,
-                    )
-                    .py(px(14.)),
-                )
-            }
+        if self.workspace == "local"
+            && let Some(enabled) = self.startup
+        {
+            view = view.child(self.setting(
+                if cfg!(target_os = "windows") {
+                    "Start Core with Windows"
+                } else if cfg!(target_os = "macos") {
+                    "Start Core with macOS"
+                } else {
+                    "Start Core automatically"
+                },
+                "Optional. Run Core in the background when you sign in to this computer.",
+                if enabled {
+                    "Disable startup"
+                } else {
+                    "Enable startup"
+                },
+                Msg::Run(Command::Startup {
+                    enabled: Some(!enabled),
+                }),
+                cx,
+            ))
         }
         view = view
             .child(self.setting(

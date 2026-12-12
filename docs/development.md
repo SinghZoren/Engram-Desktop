@@ -20,7 +20,7 @@ node tests/headless.mjs
 node tests/gateway.mjs
 ```
 
-Run the integration clients using Node 24. Add `--walkthrough` to the gateway test for an interactive desktop pass through onboarding, a running assignment and a completed handoff. Check the inspector in each window and close it to advance.
+Run the integration clients using Node 24. Add `--walkthrough` to the gateway test for an interactive desktop pass through onboarding, a running assignment and a completed handoff. Close each Engram window to advance.
 
 ### Visual checks on Windows
 
@@ -35,16 +35,24 @@ Inspect those PNGs before replacing documentation images. The feature is disable
 
 ### Integration coverage
 
-The legacy Node integration client uses a new temporary data directory. It attempts an incorrect authentication proof and a duplicate daemon, exercises all nine MCP tools, verifies scope, runs a real simulated handoff and restarts Core. A rejection warning is expected. Network tests use an ephemeral Axum server on loopback. No external provider requests are needed.
+The legacy Node integration client uses a new temporary data directory. It attempts an incorrect authentication proof and a duplicate daemon, exercises all nine MCP tools, verifies scope, exercises a simulated handoff, moves the vault and checks recovery after a disconnected drive and restart. A rejection warning is expected. Network tests use an ephemeral Axum server on loopback. No external provider requests are needed.
 
 The [gateway demo](gateway.md#repeatable-acceptance-run) tests 13 additional tools through separate identities, loopback HTTP, scoped stdio, metadata, permissions, restart and revocation. The desktop uses bundled SVGs from [Lobe Icons](https://github.com/lobehub/lobe-icons) under the [MIT license](Lobe-Icons-LICENSE.txt). Brand marks belong to their respective owners.
 
-Run `pnpm --filter desktop format` and `cargo fmt --all` before submitting changes. For command changes, update the Rust enum, run `cargo run -p engram-protocol --example contracts` and commit the generated commands.ts. A Rust test checks it byte for byte after normalizing line endings. Snapshot view types are maintained in model.ts.
+For protocol changes, update the Rust command enum and the callers that use it. Append numbered migrations under `migrations/`. Existing databases validate checksums, so keep released migrations immutable. SQLx embeds migrations into Core. Use `ENGRAM_HOME` for a fresh test profile.
 
-Append numbered migrations under migrations/. Existing databases validate checksums, so keep released migrations immutable. SQLx embeds them into Core. Use `ENGRAM_HOME` for a fresh test database and never check it in.
+## Prepare a release
 
-## Build variants
+1. Set the workspace version in `Cargo.toml` and update `Cargo.lock`. Keep [release notes](release-notes.md) current. Use a new version for each published release.
+2. Push to `main` and check [Build and test](https://github.com/SinghZoren/Engram-Desktop/actions/workflows/ci.yml). Normal builds run formatting, Clippy, Rust tests and the integration clients. Documentation-only pushes skip builds.
+3. Select **Run workflow**, choose **main** and check **Prepare an unpublished release with all downloads**. The [workflow](../.github/workflows/ci.yml) builds optimized Windows x64, Linux x64, macOS arm64 and Intel macOS packages. The Intel build is cross-compiled. Each native runner exercises its binaries before packaging.
+4. Review the **draft prerelease** in [Releases](https://github.com/SinghZoren/Engram-Desktop/releases). Confirm its target commit, version, four archives and `SHA256SUMS`. Extract the packages, check the checksums and run the appropriate platform smoke tests before deciding whether to publish. Publication is manual.
 
-`cargo build --locked --release` produces five portable executables under `target/release`. Keep them together. Native input adapts the [GPUI example](../apps/native/GPUI-LICENSE). Interface icons use [Lucide](../apps/native/LUCIDE-LICENSE).
+To produce the archive for your own system with Rust and Node 24, run
 
-The older React and Tauri client is optional. Install Node 24, pnpm 10.28.2 and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), then run `pnpm install --frozen-lockfile`. Use `pnpm dev:tauri` for development, `pnpm test:tauri` for frontend checks and `pnpm build:tauri` for the alternate `engram-tauri` executable. It uses the same authenticated Core protocol and data directory.
+```sh
+cargo build --locked --release
+node scripts/package.mjs
+```
+
+The output is in `dist/`. All five executables must travel together. Native input adapts the [GPUI example](../apps/native/GPUI-LICENSE). Interface icons use [Lucide](../apps/native/LUCIDE-LICENSE).

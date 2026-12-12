@@ -1,15 +1,24 @@
 use anyhow::{Context, Result, ensure};
 use auto_launch::{AutoLaunchBuilder, MacOSLaunchMode, WindowsEnableMode};
 
-pub fn configure(enabled: Option<bool>) -> Result<bool> {
-    ensure!(
-        std::env::var_os("ENGRAM_HOME").is_none(),
-        "Login launch is available only for the default data directory."
-    );
+pub fn configure(enabled: Option<bool>) -> Result<Option<bool>> {
+    // A launcher registered by a test profile would start the regular profile
+    // at the next OS sign-in. A relocated vault does not change the profile.
+    configure_profile(enabled, std::env::var_os("ENGRAM_HOME").is_some())
+}
+
+fn configure_profile(enabled: Option<bool>, isolated: bool) -> Result<Option<bool>> {
+    if isolated {
+        ensure!(
+            enabled.is_none(),
+            "An isolated profile cannot change system startup settings."
+        );
+        return Ok(None);
+    }
     let path = std::env::current_exe()?;
     ensure!(
         path.file_stem().is_some_and(|s| s == "engram-daemon"),
-        "Configure login from a running ENGRAM daemon."
+        "Configure automatic startup from a running Engram Core process."
     );
     let mut builder = AutoLaunchBuilder::new();
     builder
@@ -29,5 +38,18 @@ pub fn configure(enabled: Option<bool>) -> Result<bool> {
         Some(false) => launch.disable()?,
         None => {}
     }
-    Ok(launch.is_enabled()?)
+    Ok(Some(launch.is_enabled()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::configure_profile;
+
+    #[test]
+    fn isolated_profiles_can_open_settings_without_changing_system_startup() {
+        assert_eq!(configure_profile(None, true).unwrap(), None);
+        for enabled in [true, false] {
+            assert!(configure_profile(Some(enabled), true).is_err());
+        }
+    }
 }

@@ -25,7 +25,12 @@ try {
   mkdirSync(binaries, { recursive: true });
   for (const file of ["engram-desktop", "engram", "engram-daemon", "engram-gateway", "engram-mcp"]) {
     const name = file + (windows ? ".exe" : "");
-    copyFileSync(join(from, name), join(binaries, name));
+    const destination = join(binaries, name);
+    copyFileSync(join(from, name), destination);
+    // Intel cross-builds can contain unsigned helpers. Sign nested code first.
+    if (mac && file !== "engram-desktop") {
+      execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", "org.engram.desktop." + file, destination]);
+    }
   }
   for (const file of ["LICENSE", "apps/native/GPUI-LICENSE", "apps/native/LUCIDE-LICENSE", "docs/Lobe-Icons-LICENSE.txt", "docs/release-notes.md"]) {
     copyFileSync(file, join(root, file.split("/").pop()));
@@ -40,7 +45,9 @@ try {
 <key>CFBundleVersion</key><string>${version.split("-")[0]}</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>`);
-    execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", join(root, "Engram.app")]);
+    const app = join(root, "Engram.app");
+    execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", app]);
+    execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", app]);
   }
   execFileSync(tar, [windows ? "-acf" : "-czf", archive, "-C", staging, "Engram"]);
   console.log(archive);
