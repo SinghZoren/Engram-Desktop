@@ -2,6 +2,11 @@
 
 Engram exposes a shared vault and separate inboxes through MCP. A connected assistant can use only the tools you grant. It can read approved shared notes, suggest an entry or leave a message for another assistant. The assistant initiates each request. Engram cannot wake it, sign in with its browser session or import its private memory.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="welcome-dark.png">
+  <img src="welcome.png" width="100%" alt="The empty Engram hub with assistant and local model choices">
+</picture>
+
 ## Pair and verify
 
 1. In your **Personal** workspace, open **More → Connections**. For cloud assistants, configure [an HTTPS gateway](gateway.md#hosted-or-proxied-https). Local MCP clients can use loopback or [scoped stdio](gateway.md#local-setup).

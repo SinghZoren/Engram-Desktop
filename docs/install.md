@@ -39,12 +39,32 @@ For development, set `ENGRAM_HOME` to a short, absolute profile path in every cl
 
 ## Install the CLI
 
-Choose **Settings → Command line → Install CLI**. Open a new terminal and run `engram status`. The command ships inside the app folder. Keep that folder in place.
+Choose **Settings → Command line → Install CLI**. Open a new terminal and run `engram`. This opens an interactive prompt and starts Core if needed. The command ships inside the app folder. Keep that folder in place.
 
 - **Windows** adds the extracted folder to your user PATH. To undo, remove just that folder from your user Path in Environment Variables.
 - **macOS and Linux** link the bundled command to `~/.local/bin/engram`. If the directory is missing from PATH, Engram shows the shell file it will update. Depending on your shell, this is `.zshrc`, `.bashrc`, `.bash_profile`, `.profile` or `.config/fish/conf.d/engram.fish`. To undo, remove the Engram symlink and the marked Engram CLI lines if added.
 
-Once connected, try `engram memory search captions`, `engram personal inbox` or `engram personal send AGENT_ID "Check the captions"`. Run `engram --help` to see all commands. The desktop, CLI and gateway share the same Core process.
+### Work in the prompt
+
+Type `engram --workspace demo` to try the shell with sample data. In either workspace, plain text always searches the local vault, even after you select an assistant. Use **Tab** to complete a command or name and **↑** to recall a line. History lives in this session only. Engram skips `/private` entries in history. Your terminal may still keep text in its scrollback.
+
+| To do this | Type this |
+| --- | --- |
+| Find a note | `captions` or `/search captions` |
+| Save a note | `/save Caption every preview.` or `/private My own reminder` |
+| Select an assistant | `/agents`, then `@Muse` or `@` followed by its short ID |
+| Leave a message | `/send Please check the captions.` The assistant receives it on its next inbox check. |
+| Read messages or clear the selection | `/inbox` or `/vault` |
+| Request work from a worker or task-enabled assistant | `/ask Summarize the brief`, then `/tasks` for replies |
+| Review pending actions | `/review`, then `/approve ID` or `/reject ID`. Read the request before confirming. |
+| Check the vault location | `/status` |
+| Show commands or leave the shell | `/help` or `/exit`. Core stays running. |
+
+In Personal, `/connect Muse` creates a scoped MCP bearer key after you confirm in a private terminal. It grants inbox, messaging, shared search and proposal access. Task permissions stay off. Save the key immediately and use the assistant’s secure connector form. [Configure the gateway and verify tool calls](personal-agents.md#pair-and-verify) to finish connecting. Use the desktop for OAuth or different permissions.
+
+### Use scripts
+
+With Core running, one-shot commands such as `engram status`, `engram memory search captions` and `engram personal inbox` return JSON. Run `engram --help` for the full list. The desktop, CLI and gateway use the same Core process.
 
 ## Optional automatic startup
 

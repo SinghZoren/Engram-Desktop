@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="517" height="128" viewBox="0 0 517 128" role="img" aria-label="Engram">
+  <defs>
+    <linearGradient id="fire" x1=".15" y1="0" x2=".78" y2="1">
+      <stop stop-color="#ffe0b3"/>
+      <stop offset=".46" stop-color="#ff9a65"/>
+      <stop offset="1" stop-color="#fc4759"/>
+    </linearGradient>
+    <radialGradient id="ink">
+      <stop stop-color="#481f24"/>
+      <stop offset="1" stop-color="#15151c"/>
+    </radialGradient>
+    <ellipse id="ring" rx="46" ry="30"/>
+    <g id="arc">
+      <use xlink:href="#ring"/><use xlink:href="#ring" transform="rotate(7.5)"/>
+      <use xlink:href="#ring" transform="rotate(15)"/><use xlink:href="#ring" transform="rotate(22.5)"/>
+      <use xlink:href="#ring" transform="rotate(30)"/><use xlink:href="#ring" transform="rotate(37.5)"/>
+    </g>
+    <mask id="orbit">
+      <g transform="translate(64 64)" stroke="#fff" stroke-width="1.14" fill="none">
+        <use xlink:href="#arc"/><use xlink:href="#arc" transform="rotate(45)"/>
+        <use xlink:href="#arc" transform="rotate(90)"/><use xlink:href="#arc" transform="rotate(135)"/>
+      </g>
+    </mask>
+  </defs>
+  <rect x="7" y="7" width="114" height="114" rx="31" fill="url(#ink)" stroke="#6a4740"/>
+  <rect x="16" y="16" width="96" height="96" mask="url(#orbit)" fill="url(#fire)"/>
+  <path fill="url(#fire)" d="M43 56 64 45 85 56 77 60 64 54 51 60ZM43 67 64 56 85 67 77 71 64 65 51 71ZM43 78 64 67 85 78 77 82 64 76 51 82Z"/>
+  <g fill="#f2f4f9" fill-rule="evenodd">
+    <path d="M151 29H200V41H164V56H196V68H164V83H201V95H151Z"/>
+    <path d="M211 45H224V51C227 46 233 44 240 44C253 44 260 52 260 66V95H247V68C247 59 243 55 236 55C229 55 224 60 224 68V95H211Z"/>
+    <path d="M310 45H323V90C323 108 312 117 295 117C285 117 277 114 271 109L277 100C282 104 288 106 295 106C305 106 310 101 310 92V88C306 93 300 95 293 95C279 95 268 84 268 70C268 55 279 44 293 44C300 44 306 46 310 51ZM296 55C287 55 281 61 281 70C281 78 287 84 296 84C304 84 310 78 310 70C310 61 304 55 296 55Z"/>
+    <path d="M334 45H347V54C350 48 356 43 366 44V57C353 56 347 63 347 75V95H334Z"/>
+    <path d="M409 45H422V95H409V89C405 94 399 96 392 96C378 96 367 85 367 70C367 55 378 44 392 44C399 44 405 46 409 51ZM395 55C386 55 380 61 380 70C380 79 386 85 395 85C403 85 409 79 409 70C409 61 403 55 395 55Z"/>
+    <path d="M433 45H446V51C449 46 454 44 460 44C467 44 472 47 475 52C479 47 484 44 491 44C503 44 510 52 510 66V95H497V67C497 59 494 55 488 55C481 55 478 60 478 68V95H465V67C465 59 462 55 456 55C450 55 446 60 446 68V95H433Z"/>
+  </g>
+</svg>

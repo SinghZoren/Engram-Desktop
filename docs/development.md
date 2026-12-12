@@ -7,7 +7,7 @@ cargo build --locked
 cargo run --locked -p engram-desktop
 ```
 
-The [GPUI](https://gpui.rs/) window lives under `apps/native`. The desktop locates the daemon next to itself. Stop a running copy before replacing its executable on Windows. Set `ENGRAM_HOME` to a temporary directory to test a fresh workspace. For headless development run `cargo run -p engram-daemon` and `cargo run -p engram-cli -- status` in separate terminals.
+The [GPUI](https://gpui.rs/) window lives under `apps/native`. The desktop locates the daemon next to itself. Stop a running copy before replacing its executable on Windows. Set `ENGRAM_HOME` to a temporary directory to test a fresh workspace. For the interactive shell, run `cargo run --locked -p engram-cli` after building the workspace. The shell and desktop can each start the same Core binary. The desktop, CLI, Core and MCP services are written in Rust. Node is used only for integration tests and release packaging.
 
 ## Verification
 
@@ -35,9 +35,9 @@ Inspect those PNGs before replacing documentation images. The feature is disable
 
 ### Integration coverage
 
-The legacy Node integration client uses a new temporary data directory. It attempts an incorrect authentication proof and a duplicate daemon, exercises all nine MCP tools, verifies scope, exercises a simulated handoff, moves the vault and checks recovery after a disconnected drive and restart. A rejection warning is expected. Network tests use an ephemeral Axum server on loopback. No external provider requests are needed.
+The headless integration test uses a new temporary data directory. It exercises interactive vault search, private notes, profile selection and confirmation checks. It attempts an incorrect authentication proof and a duplicate daemon, exercises all nine MCP tools, verifies scope, exercises a simulated handoff, moves the vault and checks recovery after a disconnected drive and restart. A rejection warning is expected. Network tests use an ephemeral Axum server on loopback. No external provider requests are needed.
 
-The [gateway demo](gateway.md#repeatable-acceptance-run) tests 13 additional tools through separate identities, loopback HTTP, scoped stdio, metadata, permissions, restart and revocation. The desktop uses bundled SVGs from [Lobe Icons](https://github.com/lobehub/lobe-icons) under the [MIT license](Lobe-Icons-LICENSE.txt). Brand marks belong to their respective owners.
+The [gateway demo](gateway.md#repeatable-acceptance-run) tests 13 additional tools through separate identities, loopback HTTP, scoped stdio, metadata, permissions, restart and revocation. It also checks that only the selected assistant receives a message sent from the interactive shell. The render test adds two simulated connections for the hub screenshots. The desktop uses bundled SVGs from [Lobe Icons](https://github.com/lobehub/lobe-icons) under the [MIT license](Lobe-Icons-LICENSE.txt). Brand marks belong to their respective owners.
 
 For protocol changes, update the Rust command enum and the callers that use it. Append numbered migrations under `migrations/`. Existing databases validate checksums, so keep released migrations immutable. SQLx embeds migrations into Core. Use `ENGRAM_HOME` for a fresh test profile.
 
@@ -46,7 +46,7 @@ For protocol changes, update the Rust command enum and the callers that use it. 
 1. Set the workspace version in `Cargo.toml` and update `Cargo.lock`. Keep [release notes](release-notes.md) current. Use a new version for each published release.
 2. Push to `main` and check [Build and test](https://github.com/SinghZoren/Engram-Desktop/actions/workflows/ci.yml). Normal builds run formatting, Clippy, Rust tests and the integration clients. Documentation-only pushes skip builds.
 3. Select **Run workflow**, choose **main** and check **Prepare an unpublished release with all downloads**. The [workflow](../.github/workflows/ci.yml) builds optimized Windows x64, Linux x64, macOS arm64 and Intel macOS packages. The Intel build is cross-compiled. Each native runner exercises its binaries before packaging.
-4. Review the **draft prerelease** in [Releases](https://github.com/SinghZoren/Engram-Desktop/releases). Confirm its target commit, version, four archives and `SHA256SUMS`. Extract the packages, check the checksums and run the appropriate platform smoke tests before deciding whether to publish. Publication is manual.
+4. Review the **draft prerelease** in [Releases](https://github.com/SinghZoren/Engram-Desktop/releases). Confirm its target commit, version, four archives and `SHA256SUMS`. Extract the packages, check the checksums and run the appropriate platform smoke tests before deciding whether to publish. Running the workflow again for the same version replaces the draft’s downloads and notes. It refuses to update a published release. Publication is manual.
 
 To produce the archive for your own system with Rust and Node 24, run
 
