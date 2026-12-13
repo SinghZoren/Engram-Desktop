@@ -10,6 +10,8 @@ Close the window to leave Engram in the tray or menu bar. In **Settings → Back
 
 The first time you open the window, **Getting started** walks through storage, sharing and your chosen connection. Try an example approval without writing to your vault. **Resume guide** returns from a setup page. Replay it from **Settings → Getting started**.
 
+The Mac app includes its own Dock icon and uses Core Graphics if Metal is unavailable. For an Intel virtual machine, choose **macOS x64**. [Mac startup help](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/install.md#on-a-mac-or-in-a-macos-virtual-machine)
+
 ### Connecting assistants
 
 Open **More → Connections** for [Cloudflare Tunnel, ngrok or custom domain setup](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/custom-domain.md). Copy the local Service URL into your tunnel. Set your public HTTPS origin in Engram, then give the assistant the endpoint ending in `/mcp`. [Choose your assistant](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/personal-agents.md) for exact settings and a test. Each assistant needs a separate credential.

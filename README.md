@@ -43,6 +43,8 @@ cargo build --locked
 cargo run --locked -p engram-desktop
 ```
 
+On a Mac without Metal, follow the [VM build instructions](docs/development.md#macos-builds). The packaged app includes this fallback.
+
 The [first-launch guide](docs/install.md#getting-started) walks you through sharing a note and connecting your first assistant. Reopen it from **Settings → Getting started**.
 
 1. **Try it offline.** Select **Try demo** to explore a separate workspace with sample notes and messages. No account or API key required.

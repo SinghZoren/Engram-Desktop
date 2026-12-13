@@ -7,7 +7,21 @@ cargo build --locked
 cargo run --locked -p engram-desktop
 ```
 
-The [GPUI](https://gpui.rs/) window lives under `apps/native`. The desktop locates the daemon next to itself. Stop a running copy before replacing its executable on Windows. Set `ENGRAM_HOME` to a temporary directory to test a fresh workspace. For the interactive shell, run `cargo run --locked -p engram-cli` after building the workspace. The shell and desktop can each start the same Core binary. The desktop, CLI, Core and MCP services are written in Rust. Node is used only for integration tests and release packaging.
+The [GPUI](https://gpui.rs/) window lives under `apps/native`. The desktop locates the daemon next to itself. Stop a running copy before replacing its executable on Windows. Set `ENGRAM_HOME` to a temporary directory to test a fresh workspace. For the interactive shell, run `cargo run --locked -p engram-cli` after building the workspace. The shell and desktop can each start the same Core binary. The desktop, CLI, Core and MCP services are written in Rust. Node is used for integration checks, release packaging and the macOS build adapter.
+
+## macOS builds
+
+To match the distributed app, run the following on a Mac.
+
+```sh
+node scripts/mac-cargo.mjs build --locked
+node scripts/check-mac.mjs
+target/debug/engram-desktop
+```
+
+GPUI 0.3 selects its Metal renderer at compile time. The script copies the pinned macOS backend under `target/engram-mac`, installs the renderer adapter from `apps/native/macos/renderer.rs` and passes a Cargo path override for this invocation. It leaves the registry, global Cargo configuration and dependency graph alone. Use the same wrapper for `run` or `build --release`. Plain Cargo uses upstream GPUI and needs Metal.
+
+The packaged Mac check verifies the bundle signature, executable architecture, app icon, Core handshake and software window startup in an isolated profile. The Intel package runs under Rosetta on an Apple silicon runner.
 
 ## Verification
 

@@ -38,21 +38,28 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential clang cmake pkg-config libdbus-1-dev libssl-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev libxcb-xkb-dev libx11-xcb-dev libvulkan-dev libasound2-dev libxrandr-dev libxi-dev libx11-dev libzstd-dev
       - run: cargo fmt --all -- --check
+      - if: runner.os == 'macOS'
+        run: rustfmt --edition 2024 --check apps/native/macos/renderer.rs
       - if: ${{ !inputs.draft }}
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: ${{ runner.os == 'macOS' && 'node scripts/mac-cargo.mjs' || 'cargo' }} clippy --locked --all-targets -- -D warnings
       - if: ${{ !inputs.draft }}
-        run: cargo test --locked
-      - run: cargo build --locked ${{ inputs.draft && '--release' || '' }}
+        run: ${{ runner.os == 'macOS' && 'node scripts/mac-cargo.mjs' || 'cargo' }} test --locked
+      - run: ${{ runner.os == 'macOS' && 'node scripts/mac-cargo.mjs' || 'cargo' }} build --locked ${{ inputs.draft && '--release' || '' }}
+      - if: runner.os == 'macOS' && !inputs.draft
+        run: node scripts/check-mac.mjs
       - run: node scripts/check-headless.mjs
       - run: node scripts/check-gateway.mjs
       - if: runner.os == 'macOS'
         run: |
           rustup target add x86_64-apple-darwin
-          cargo build --locked --target x86_64-apple-darwin ${{ inputs.draft && '--release' || '' }}
+          node scripts/mac-cargo.mjs build --locked --target x86_64-apple-darwin ${{ inputs.draft && '--release' || '' }}
       - if: inputs.draft
         run: node scripts/package.mjs
       - if: inputs.draft && runner.os == 'macOS'
-        run: node scripts/package.mjs --intel
+        run: |
+          node scripts/package.mjs --intel
+          node scripts/check-mac.mjs --bundle
+          node scripts/check-mac.mjs --bundle --intel
       - if: inputs.draft
         uses: actions/upload-artifact@v7
         with:

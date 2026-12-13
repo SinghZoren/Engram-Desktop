@@ -1,6 +1,6 @@
 // Package a release build using the operating system's archive tool.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -36,11 +36,38 @@ try {
     copyFileSync(file, join(root, file.split("/").pop()));
   }
   if (mac) {
+    // Use the PNG frames from Engram's native icon at their original sizes
+    // where possible. iconutil writes the Retina variants into one resource.
+    const resources = join(bundle, "Resources");
+    const iconset = join(staging, "Engram.iconset");
+    mkdirSync(resources);
+    mkdirSync(iconset);
+    const ico = readFileSync("apps/native/icons/icon.ico");
+    const frames = new Map();
+    for (let i = 0; i < ico.readUInt16LE(4); i++) {
+      const entry = 6 + i * 16;
+      const offset = ico.readUInt32LE(entry + 12);
+      frames.set(ico[entry] || 256, ico.subarray(offset, offset + ico.readUInt32LE(entry + 8)));
+    }
+    const source = join(staging, "Engram.png");
+    writeFileSync(source, frames.get(256));
+    for (const size of [16, 32, 128, 256, 512]) {
+      for (const scale of [1, 2]) {
+        const pixels = size * scale;
+        const file = join(iconset, `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`);
+        if (frames.has(pixels)) writeFileSync(file, frames.get(pixels));
+        else execFileSync("/usr/bin/sips", ["-z", String(pixels), String(pixels), source, "--out", file]);
+      }
+    }
+    execFileSync("/usr/bin/iconutil", ["-c", "icns", iconset, "-o", join(resources, "Engram.icns")]);
     writeFileSync(join(bundle, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>engram-desktop</string>
 <key>CFBundleIdentifier</key><string>org.engram.desktop</string>
 <key>CFBundleName</key><string>Engram</string>
+<key>CFBundleDisplayName</key><string>Engram</string>
+<key>CFBundleIconFile</key><string>Engram.icns</string>
+<key>CFBundleShortVersionString</key><string>${version.split("-")[0]}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>${version.split("-")[0]}</string>
 <key>NSHighResolutionCapable</key><true/>

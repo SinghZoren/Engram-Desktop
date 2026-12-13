@@ -207,7 +207,10 @@ impl Ui {
             agent_filter: String::new(),
             focus,
             ink: Ink::new(!theme_file().is_some_and(|p| p.exists())),
-            motion: true,
+            motion: !cfg!(target_os = "macos")
+                || !window
+                    .gpu_specs()
+                    .is_some_and(|gpu| gpu.is_software_emulated),
             hover: Default::default(),
             vault: storage::location(),
             phase: Default::default(),

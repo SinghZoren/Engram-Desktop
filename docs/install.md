@@ -13,6 +13,18 @@ Published builds appear under [GitHub Releases](https://github.com/SinghZoren/En
 
 Keep the whole extracted folder in a permanent, private location. The desktop starts its sibling Core process. Closing the window leaves Core and the [tray icon](#optional-automatic-startup) running by default. Before upgrading, choose **Quit Engram and stop Core** in the tray or **Settings → Stop Core**. Replace the application files together. Restart the gateway if you use one. **Connections → Save settings** remembers your port and public origin locally in `gateway-settings.json`. The file stays in your Engram profile when you move the vault. It contains no credentials.
 
+## On a Mac or in a macOS virtual machine
+
+Run `uname -m` in Terminal inside the guest. For `x86_64`, download **macOS x64**. For `arm64`, download **macOS arm64**. Extract the archive and open **Engram.app**. Move the entire app to Applications if you want to keep it there. If you’re upgrading, quit the previous desktop from its menu bar before reopening.
+
+[GPUI uses Metal](https://gpui.rs/docs/platforms/macos/). The packaged app falls back to Core Graphics when Metal cannot start. This keeps the same window, vault and controls with simplified effects and motion off initially. For a VM with a graphics driver that starts but cannot display the window, quit Engram and try this in Terminal from the folder containing Engram.app.
+
+```sh
+ENGRAM_SOFTWARE_RENDERER=1 ./Engram.app/Contents/MacOS/engram-desktop
+```
+
+If it still exits, keep the error text, macOS version and architecture for a bug report. Remove private paths, keys and tokens. If macOS blocks launch before the program runs, check the download’s checksum and source. These previews use an ad hoc signature and are not notarized.
+
 ## Getting started
 
 The first time you open the window, Engram offers an eight-step walkthrough. Starting in the tray at sign-in stays quiet. **Skip guide** opens the hub. To replay it, choose **Settings → Getting started → Start guide**.
@@ -108,7 +120,7 @@ Automatic startup uses the current user's Windows Run entry, a macOS LaunchAgent
 | Platform | Requirements |
 | --- | --- |
 | Windows x64 | Visual Studio C++ Build Tools with MSVC, a Windows SDK, Rust’s MSVC target and a DirectX 11 graphics driver |
-| macOS | Xcode command line tools, Metal and the native Rust toolchain |
+| macOS | Xcode command line tools and the native Rust toolchain. For the VM fallback, use Node 24 and the [macOS build command](development.md#macos-builds). |
 | Ubuntu 24.04 | Libraries in the [Linux CI setup](../.github/workflows/ci.yml), a Vulkan driver, X11 or Wayland and DejaVu fonts. Paid providers use a Secret Service keyring. |
 
 Install [rustup](https://rustup.rs/) and let the repository select the pinned Rust version. Run `cargo build --locked --release` from the repository root. Keep the five executables together in `target/release`. See the [development guide](development.md) for verification and packaging.

@@ -256,13 +256,28 @@ pub fn run(runtime: Handle) {
                     }
                 });
                 // Serialize opens so a double click cannot create two windows.
-                let Ok(handle) = pending.await else {
-                    cx.update(|cx| {
-                        if !cx.has_global::<Resident>() {
-                            cx.quit();
+                let handle = match pending.await {
+                    Ok(handle) => handle,
+                    Err(error) => {
+                        eprintln!("Engram could not open a window: {error:#}");
+                        #[cfg(target_os = "macos")]
+                        {
+                            // A Finder launch has no visible stderr. Keep the
+                            // error out of the AppleScript source.
+                            let _ = std::process::Command::new("/usr/bin/osascript")
+                                .args(["-e", "on run argv", "-e",
+                                    r#"display alert "Engram couldn't open a window" message (item 1 of argv) as critical"#,
+                                    "-e", "end run", "--"])
+                                .arg(format!("{error:#}"))
+                                .spawn();
                         }
-                    });
-                    continue;
+                        cx.update(|cx| {
+                            if !cx.has_global::<Resident>() {
+                                cx.quit();
+                            }
+                        });
+                        continue;
+                    }
                 };
                 let _ = handle.update(cx, |ui, w, cx| {
                     if !testing() {
