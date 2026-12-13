@@ -392,7 +392,21 @@ impl Ui {
             )
             .child(div().h(px(14.)));
         let mut shown = 0;
+        if self.conversation.is_some() {
+            view = view.child(row().child(self.btn(
+                "All conversations",
+                Msg::Select("conversation", String::new()),
+                false,
+                cx,
+            )));
+        }
         for m in self.rows("messages") {
+            if self
+                .conversation
+                .is_some_and(|id| m["conversation_id"] != id)
+            {
+                continue;
+            }
             if !filter.is_empty()
                 && m["sender"] != filter.as_str()
                 && m["recipient"] != filter.as_str()
@@ -430,6 +444,36 @@ impl Ui {
                 _ => "to",
             };
             let mut actions = row().gap(px(8.));
+            if to == "user"
+                && !find(&self.data, "connections", sender).is_null()
+                && find(&self.data, "connections", sender)["revoked"].is_null()
+            {
+                actions = actions.child(
+                    self.hit(
+                        format!("reply-{}", m["id"]),
+                        Msg::Select("reply", m["id"].to_string()),
+                        cx,
+                    )
+                    .px(px(9.))
+                    .py(px(6.))
+                    .child(strong("Reply", k.accent, 14.)),
+                );
+            }
+            if self.conversation.is_none()
+                && (!m["reply_to"].is_null()
+                    || self.rows("messages").iter().any(|r| r["thread"] == m["id"]))
+            {
+                actions = actions.child(
+                    self.hit(
+                        format!("thread-{}", m["id"]),
+                        Msg::Select("conversation", m["conversation_id"].to_string()),
+                        cx,
+                    )
+                    .px(px(9.))
+                    .py(px(6.))
+                    .child(strong("View thread", k.soft, 13.)),
+                );
+            }
             if kind != "assignment" {
                 actions = actions.child(
                     self.hit(
@@ -456,6 +500,7 @@ impl Ui {
             }
             let signal = match status_text {
                 "Acknowledged" => "Read",
+                "Pending" => "Waiting for pickup",
                 "Internal" => "Saved",
                 other => other,
             };
@@ -502,7 +547,26 @@ impl Ui {
                                     .px(px(21.))
                                     .py(px(16.))
                                     .gap(px(12.))
+                                    .when_some(m["parent_content"].as_str(), |d, body| {
+                                        d.child(
+                                            label(format!("Reply to · {body}"), k.muted, 14.)
+                                                .truncate(),
+                                        )
+                                    })
                                     .child(label(content, k.text, 17.).line_height(px(26.)))
+                                    .when(kind == "note", |d| {
+                                        d.child(
+                                            label(
+                                                format!(
+                                                    "Source · {}",
+                                                    m["source"].as_str().unwrap_or("unspecified")
+                                                ),
+                                                k.muted,
+                                                13.,
+                                            )
+                                            .truncate(),
+                                        )
+                                    })
                                     .child(
                                         actions
                                             .child(div().flex_1())
@@ -535,7 +599,7 @@ impl Ui {
             view = view
                 .child(self.heading(
                     "Approvals",
-                    "Review requests before releasing work or changing memory.",
+                    "Choose an answer, release a task or decide who can read a proposed note.",
                     None,
                     cx,
                 ))
@@ -597,7 +661,7 @@ impl Ui {
     fn memory(&self, cx: &Context<Self>) -> Div {
         let k = self.ink;
         let mut view=col()
-            .child(self.heading("Vault","Only assistants with search access can read shared entries. Private notes stay with you.",Some(("Search vault",Msg::MemorySearch)),cx))
+            .child(self.heading("Vault","Share entries with all permitted assistants, choose one reader or keep them private.",Some(("Search vault",Msg::MemorySearch)),cx))
             .child(row().justify_between().child(self.tabs(&["All","Shared","Private","For review"],cx))
                 .when(self.memory_results.is_some(),|d|d.child(self.btn("Clear search",Msg::ClearSearch,false,cx))))
             .child(div().h(px(15.)));
@@ -611,19 +675,27 @@ impl Ui {
             .unwrap_or_else(|| self.rows("memory"));
         for v in records {
             let private = v["private"] == 1;
+            let restricted = v["reader"].as_str();
             if (self.filter == "Private" && !private) || (self.filter == "Shared" && private) {
                 continue;
             }
             count += 1;
             let body = string(v, "content");
             let id = string(v, "id");
+            let meta = note_details(&v["metadata"]);
             let tint = if private { k.muted } else { k.accent };
             let source = name(&self.data, string(v, "source"));
             let mut byline = row()
                 .gap(px(9.))
                 .child(icon(if private { "lock" } else { "book-open" }, 17., tint))
                 .child(strong(
-                    if private { "Private" } else { "Shared" },
+                    if let Some(reader) = restricted {
+                        format!("You and {}", name(&self.data, reader))
+                    } else if private {
+                        "Private".into()
+                    } else {
+                        "Shared".into()
+                    },
                     tint,
                     14.,
                 ))
@@ -666,6 +738,17 @@ impl Ui {
                         ),
                     )
                     .child(label(body.to_owned(), k.text, 18.).line_height(px(28.)))
+                    .when(!meta.is_empty(), |d| d.child(label(meta, k.soft, 14.)))
+                    .when(
+                        !matches!(string(v, "provenance"), "owner entry" | "proposal" | ""),
+                        |d| {
+                            d.child(label(
+                                format!("Reported source · {}", string(v, "provenance")),
+                                k.soft,
+                                14.,
+                            ))
+                        },
+                    )
                     .child(label(
                         match string(v, "kind") {
                             "fact" => "Fact",
@@ -999,6 +1082,15 @@ impl Ui {
                 }),
                 cx,
             ));
+        if self.workspace == "local" {
+            view = view.child(self.setting(
+                "Backup and transfer",
+                "Encrypt a full backup or send shared notes to another device for review.",
+                "Open guide",
+                Msg::Guide("collaboration.md#backup-and-transfer"),
+                cx,
+            ));
+        }
         if let Some(info) = &self.cli {
             view = view.child(self.setting(
                 "Command line",

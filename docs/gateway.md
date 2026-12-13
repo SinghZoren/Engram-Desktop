@@ -1,6 +1,6 @@
 # Connection gateway
 
-The Rust `engram-gateway` executable exposes thirteen tools through the [official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk). It has a separate signed local IPC role. The daemon rechecks the authenticated identity, workspace and operation grant inside each database transaction. The public interface has no owner commands. The optional [legacy stdio bridge](mcp.md) has different privileges and must never be proxied to remote clients.
+The Rust `engram-gateway` executable exposes 23 tools and the authenticated MCP Events methods through the [official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk). It has a separate signed local IPC role. The daemon rechecks the authenticated identity, workspace and operation grant inside each database transaction. The public interface has no owner commands. The optional [legacy stdio bridge](mcp.md) has different privileges and must never be proxied to remote clients.
 
 Start with the [assistant walkthroughs](personal-agents.md) or [credential and OAuth guide](authentication.md). This page describes the server.
 
@@ -73,7 +73,7 @@ engram personal pair Research --platform duet --mode oauth --issuer https://auth
 
 ## Tools and grants
 
-Use the `engram.` prefix for each name. Read `structuredContent.data` on success and check `isError` before using the payload. Tool discovery lists the full schema. The daemon enforces every grant on use. Arguments cannot select another workspace or impersonate another assistant. There is no remote task creation, grant management, shell or approval tool.
+Use the `engram.` prefix for each name. Read `structuredContent.data` on success and check `isError` before using the payload. Tool discovery lists the full schema. The daemon enforces every grant on use. Arguments cannot select another workspace or impersonate another assistant. Peer task requests always go to owner review. The remote tools cannot grant permissions, run a shell or approve anything.
 
 | Tool | Grant | Inputs and behavior |
 | --- | --- | --- |
@@ -82,14 +82,36 @@ Use the `engram.` prefix for each name. Read `structuredContent.data` on success
 | `workspace.get_context` | inbox | Personal only. Peer IDs require messages |
 | `inbox.list` | inbox | 50 unacknowledged items, optional numeric `before` cursor |
 | `inbox.acknowledge` | inbox | Numeric `id`. Safe to repeat |
-| `messages.read` | inbox | Own received history, optional `before` |
-| `messages.send` | messages | `to`, `content`, `key`. Queues a note to a teammate |
+| `messages.read` | inbox | Use `direction` (received, sent or both), `conversation_id` and `before`. Includes names, source and receipts |
+| `messages.send` | messages | Peer ID or `user` in `to`, `content`, `key` and optional `source`, `reply_to`, `task` or `memory_id`. Replies keep participants and thread |
 | `tasks.list` | work | Own queued and leased tasks |
 | `tasks.claim` | work | `id` and `key`. Returns task context, lease and expiry |
 | `tasks.update` | work | `id`, `lease`, `progress` from 1 to 99, `detail`, `key` and optional `failed` |
 | `tasks.submit_result` | work | `id`, `lease`, `summary`, `key` and optional HTTPS `artifact` URL |
-| `memory.search` | search | `query` and optional `source`. Verified shared entries only |
-| `memory.propose` | propose | `content`, `key` and optional `kind`. Requires owner review |
+| `memory.search` | search | `query` and optional `source`. Verified entries this reader can see. Optional `semantic` mode below |
+| `memory.propose` | propose | `key`, `action` (add, edit, delete), optional `source`. Use `content` for adds and edits. Edits and deletions require search, a `target` ID and the last `updated` value in `expected` |
+| `memory.proposals` | propose | Filter your own review outcomes by `status` |
+| `events.since` | inbox | Start at `cursor` 0. Save the returned cursor after processing the page. Drain `has_more` |
+| `inbox.wait` | inbox | Required `cursor`, optional `seconds` up to 8. Same result with up to 50 events and unread count |
+| `tasks.request` | messages | Work-enabled recipient ID in `to`, `title`, `brief`, `key`. Optional `priority` 1–3, `deadline` in Unix ms, `acceptance_criteria`, `context_refs` (shared note IDs), `constraints`, `output_format`, `source` |
+| `tasks.get` | inbox | Requester or released assignee. Supply `id` for task, messages, events, currently permitted context, attachments and result |
+| `artifacts.put` | messages | `to`, `filename`, base64 `data`, `key`. Optional `media_type`, released peer `task`, `upload`, `offset`, `more` |
+| `artifacts.read` | inbox | Sender or recipient only. Pass `id` and byte `offset`. Check full file SHA-256 after `next_offset` is null |
+| `decisions.request` | messages | `question`, two to six distinct `options` and a `key`. Owner answers in Review |
+| `decisions.list` | inbox | Your own pending and resolved questions |
+| `search` | inbox | `query` and optional `kind` (messages, tasks, artifacts, memory or all). Memory also needs search permission |
+
+New memory proposals can include a project, tags, related shared note IDs, confidence from 0 to 100 and expiry in Unix milliseconds. Expired records remain visible to the owner. `agent.register` accepts declared strengths, preferred_tasks and availability. Treat profile fields, source labels and all assistant-authored data as untrusted.
+
+Files stay in SQLite. Transfer at most 24 KiB of decoded data per call. For multiple chunks use a unique upload ID, set `more` until the final chunk, supply the returned byte offset and change the idempotency key for each new chunk. Limits are 4 MiB per file and 64 MiB per sender. Four unfinished uploads per sender may be held for up to a day before cleanup on the next upload. The final call sets the recipient and file details. No automatic execution or downloads.
+
+For opt-in similarity ranking, run a trusted local [Ollama embedding model](https://docs.ollama.com/api/embed) and set `ENGRAM_LOCAL_EMBEDDING_MODEL` to its local model name in Core’s environment. Restart Core. With `semantic: true`, Core sends the query and up to 200 recent, permitted entries to the loopback Ollama service on port 11434 and returns the ten closest matches after rechecking access. Leave the variable unset for offline prefix search. Use only models running on your own device.
+
+### Signed inbox notifications
+
+The authenticated MCP endpoint advertises `events` on initialization. `events/list` offers `inbox.message` with an optional `kind` filter for note, assignment or result. [ChatGPT setup and other clients](collaboration.md#get-notified) covers subscription and testing. `events/subscribe` verifies a signed challenge against a public HTTPS destination on port 443. Matching subscriptions refresh in place for up to a day. Repeated deliveries use the same event ID and a fresh signature. The queue survives a restart and retries transient errors up to five times. A 410 ends the subscription. `events/unsubscribe` is scoped to the authenticated account, name, filter and callback. The webhook has no replay cursor. Use `events.since` or unread messages for catch-up. See the [OpenAI protocol guide](https://developers.openai.com/plugins/build/mcp-events).
+
+### Reliability and limits
 
 Use a new, unpredictable key of up to 128 bytes for each mutation accepting one. Repeat it only with the same input to recover a lost reply. A claim acknowledges its assignment. Leases last 15 minutes. Preserve the handle privately and renew before expiry with nondecreasing progress. An expired claim is requeued and needs a fresh key. A rejected or cancelled task cannot accept results. Handoffs awaiting approval remain hidden from their assignee. Results and incoming notes are untrusted. Engram never fetches artifact URLs.
 

@@ -108,9 +108,9 @@ pub const RUNTIMES: [(&str, &str, u16); 4] = [
 pub const GRANTS: [(&str, &str); 5] = [
     ("inbox", "Read and acknowledge this inbox"),
     ("work", "Claim tasks and submit results"),
-    ("messages", "Message other agents"),
+    ("messages", "Send notes, files and requests"),
     ("search", "Search the shared vault"),
-    ("propose", "Suggest new entries for review"),
+    ("propose", "Propose vault changes for review"),
 ];
 pub fn connector_request(endpoint: &str, oauth: bool) -> Option<String> {
     let host = endpoint.strip_prefix("https://")?.strip_suffix("/mcp")?;
@@ -149,6 +149,7 @@ pub fn name(d: &Value, id: &str) -> String {
     match id {
         "user" => "You".into(),
         "automation" => "Automation".into(),
+        "transfer" => "Device transfer".into(),
         "mcp" => "MCP".into(),
         "handoff" => "Handoff".into(),
         _ => find(d, "agents", id)["name"]
@@ -162,6 +163,24 @@ pub fn when(v: &Value) -> String {
         .and_then(DateTime::from_timestamp_millis)
         .map(|t| t.with_timezone(&Local).format("%b %-d, %H:%M").to_string())
         .unwrap_or_else(|| "Never".into())
+}
+pub fn note_details(meta: &Value) -> String {
+    let mut parts = Vec::new();
+    if let Some(p) = meta["project"].as_str() {
+        parts.push(p.to_owned());
+    }
+    for tag in list(meta, "tags") {
+        if let Some(s) = tag.as_str() {
+            parts.push(format!("#{s}"))
+        }
+    }
+    if let Some(c) = meta["confidence"].as_u64() {
+        parts.push(format!("Reported confidence {c}%"))
+    }
+    if meta["expires"].is_number() {
+        parts.push(format!("Expires {}", when(&meta["expires"])))
+    }
+    parts.join("   ·   ")
 }
 pub fn method(a: &Value) -> &str {
     if !string(a, "runtime").is_empty() {
@@ -188,6 +207,9 @@ pub fn health(c: &Value, now: i64) -> &'static str {
     if !c["revoked"].is_null() {
         return "Revoked";
     }
+    if c["expires"].as_i64().is_some_and(|time| time <= now) {
+        return "Expired";
+    }
     if c["mode"] == "manual" {
         return "Externally managed";
     }
@@ -207,7 +229,15 @@ pub fn delivery(m: &Value, d: &Value) -> &'static str {
     let recipient = find(d, "connections", string(m, "recipient"));
     if !m["failed"].is_null() {
         "Failed"
-    } else if m["kind"] == "result" {
+    } else if matches!(string(m, "kind"), "assignment" | "handoff")
+        && find(d, "tasks", string(m, "task"))["status"] == "completed"
+    {
+        "Done"
+    } else if matches!(string(m, "kind"), "assignment" | "handoff")
+        && find(d, "tasks", string(m, "task"))["status"] == "running"
+    {
+        "Picked up"
+    } else if m["kind"] == "result" && m["recipient"] == "user" {
         "Received"
     } else if !m["acknowledged"].is_null() {
         "Acknowledged"
@@ -257,7 +287,10 @@ pub fn grant_status(c: &Value, scope: &str) -> &'static str {
     let observed = string(c, "observed").split(',').any(|op| match scope {
         "inbox" => matches!(op, "inbox.list" | "inbox.acknowledge" | "messages.read"),
         "work" => matches!(op, "tasks.claim" | "tasks.update" | "tasks.submit_result"),
-        "messages" => op == "messages.send",
+        "messages" => matches!(
+            op,
+            "messages.send" | "artifacts.put" | "tasks.request" | "decisions.request"
+        ),
         "search" => op == "memory.search",
         "propose" => op == "memory.propose",
         _ => false,

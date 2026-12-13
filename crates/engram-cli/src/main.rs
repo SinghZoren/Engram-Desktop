@@ -1,4 +1,5 @@
 mod shell;
+mod transfer;
 
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
@@ -41,20 +42,28 @@ enum Action {
     /// Pair assistants, manage MCP and send messages.
     #[command(subcommand)]
     Personal(Personal),
+    /// Back up the local database or sync shared notes via an encrypted file.
+    #[command(subcommand)]
+    Vault(transfer::Action),
     /// List pending and resolved reviews.
     Approvals,
+    /// Answer a question by ID with a 1-based option number, or omit it to decline.
+    Answer { id: String, option: Option<u32> },
     /// Approve or reject a request by ID.
     Decide {
         id: String,
         #[arg(long)]
         approve: bool,
+        /// For new notes only, use shared, private or one agent ID.
+        #[arg(long, requires = "approve")]
+        audience: Option<String>,
     },
 }
 #[derive(Subcommand)]
 enum Personal {
     /// Save a local port and public origin, or control the MCP gateway.
     Gateway {
-        #[arg(value_parser = ["start", "stop", "status", "detect", "save"])]
+        #[arg(value_parser = ["start", "stop", "status", "detect", "save", "diagnose"])]
         action: String,
         #[arg(long, default_value = "")]
         public_url: String,
@@ -80,6 +89,12 @@ enum Personal {
         /// OAuth client_id belonging to the assistant.
         #[arg(long, default_value = "")]
         client: String,
+    },
+    /// Replace a bearer key in place. Only the new key works after rotation.
+    Rotate {
+        id: String,
+        #[arg(long)]
+        days: Option<u32>,
     },
     Revoke {
         id: String,
@@ -167,6 +182,10 @@ async fn main() -> Result<()> {
     let dir = ipc::data_dir()?;
     let mut ws = args.workspace;
     let cmd = match args.command.unwrap_or(Action::Shell) {
+        Action::Vault(action) => {
+            ensure!(ws == "local", "Select the personal workspace");
+            return transfer::run(&dir, action).await;
+        }
         Action::Shell => return shell::run(&dir, &ws).await,
         Action::Status | Action::Daemon(Daemon::Status) => Command::Status,
         Action::Daemon(Daemon::Stop) => Command::Shutdown,
@@ -201,6 +220,7 @@ async fn main() -> Result<()> {
                 subject,
                 client,
             },
+            Personal::Rotate { id, days } => Command::Rotate { id, days },
             Personal::Revoke { id } => Command::Revoke { id },
             Personal::Gateway {
                 action,
@@ -284,7 +304,26 @@ async fn main() -> Result<()> {
             );
             return Ok(());
         }
-        Action::Decide { id, approve } => Command::Decide { id, allow: approve },
+        Action::Answer { id, option } => Command::Answer {
+            id,
+            choice: option
+                .map(|n| {
+                    n.checked_sub(1)
+                        .ok_or_else(|| anyhow::anyhow!("Options start at 1"))
+                })
+                .transpose()?,
+        },
+        Action::Decide {
+            id,
+            approve,
+            audience,
+        } => {
+            if let Some(audience) = audience {
+                Command::ReviewNote { id, audience }
+            } else {
+                Command::Decide { id, allow: approve }
+            }
+        }
     };
     println!(
         "{}",

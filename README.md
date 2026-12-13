@@ -25,7 +25,7 @@
 
 Ask Claude to remember that every video preview needs captions. Approve the suggestion in Engram. When Muse checks the project notes, it can find that decision without you copying a conversation between chats.
 
-Each assistant gets its own inbox and [MCP permissions](docs/gateway.md). Only the notes you share enter assistant searches. Private notes and each assistant’s built-in memory stay separate.
+Each assistant gets its own inbox and [MCP permissions](docs/gateway.md). Let a Dot [watch for new messages](docs/collaboration.md#chatgpt-dot), ask Duet to review a file and share the final note with just Muse. You decide which requests and vault changes go through.
 
 <p align="center">
   <a href="https://github.com/SinghZoren/Engram-Desktop/releases"><img src="docs/download.svg" height="44" alt="Desktop releases"></a>&nbsp;
@@ -60,6 +60,8 @@ The [first-launch guide](docs/install.md#getting-started) walks you through shar
 </p>
 
 [ChatGPT Dot](docs/personal-agents.md#chatgpt-dot) · [Claude Duet](docs/personal-agents.md#claude-duet) · [Grok Bot](docs/personal-agents.md#grok-bot) · [Meta Muse](docs/personal-agents.md#meta-muse) · [Custom MCP](docs/personal-agents.md#custom-mcp-client) · [Local models and API workers](docs/providers.md)
+
+[Peer requests, inbox notifications and encrypted transfers](docs/collaboration.md)
 
 ## Terminal
 

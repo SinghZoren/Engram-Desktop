@@ -60,13 +60,16 @@ macro_rules! exec {
 mod agents;
 mod automation;
 mod bridge;
+mod collaboration;
 mod demo;
 mod engine;
 mod inbox;
 mod local;
 mod memory;
+mod semantic;
 mod startup;
 pub mod vault;
+mod webhooks;
 
 #[derive(Clone)]
 pub struct Core {
@@ -146,7 +149,9 @@ impl Core {
     }
     pub fn start(&self) -> tokio::task::JoinHandle<()> {
         let core = self.clone();
-        tokio::spawn(async move { core.scheduler().await })
+        tokio::spawn(async move {
+            tokio::join!(core.scheduler(), core.webhooks());
+        })
     }
     fn notify(&self) {
         self.revision.send_replace(uid());
@@ -163,20 +168,45 @@ impl Core {
                 role == Role::Gateway && workspace == "local",
                 "Permission denied"
             );
+            let args: Value = serde_json::from_str(&body)?;
+            if operation == "inbox.wait" {
+                self.wait_for_changes(&proof, &args).await?;
+            }
+            let ranking = if operation == "memory.search" && args["semantic"] == true {
+                Some(self.rank_memory(&proof, &args).await)
+            } else {
+                None
+            };
+            // DNS, TLS and callback verification must run outside the database transaction.
+            let verified = if operation == "events/subscribe" {
+                Some(self.prepare_callback(&proof, &args).await)
+            } else {
+                None
+            };
             let mut tx = self.pool.begin().await?;
             let principal = inbox::authenticated(&mut tx, &proof).await;
             let mut origin = String::from("unknown");
             let result = match principal {
                 Ok((agent, scopes)) => {
                     origin = agent;
-                    inbox::tool(
-                        &mut tx,
-                        &origin,
-                        &scopes,
-                        &operation,
-                        &serde_json::from_str(&body)?,
-                    )
-                    .await
+                    match operation.as_str() {
+                        "memory.search" if let Some(ranking) = ranking => match ranking {
+                            Ok(ranked) if collaboration::has(&scopes, "search") => {
+                                semantic::results(&mut tx, &origin, ranked).await
+                            }
+                            Err(e) => Err(e),
+                            _ => Err(anyhow::anyhow!("Permission denied")),
+                        },
+                        "events/list" => webhooks::catalog(&args),
+                        "events/subscribe" => match verified.unwrap() {
+                            Ok(sub) => sub.save(&mut tx, &origin).await,
+                            Err(err) => Err(err),
+                        },
+                        "events/unsubscribe" => {
+                            webhooks::unsubscribe(&mut tx, &origin, &args).await
+                        }
+                        _ => inbox::tool(&mut tx, &origin, &scopes, &operation, &args).await,
+                    }
                 }
                 Err(e) => Err(e),
             };
@@ -193,10 +223,36 @@ impl Core {
                 if result.is_ok() { "allowed" } else { "denied" }
             );
             tx.commit().await?;
-            if result.is_ok() {
+            if result.is_ok()
+                && !matches!(
+                    operation.as_str(),
+                    "inbox.wait" | "events.since" | "authenticate"
+                )
+            {
                 self.notify()
             }
             return result;
+        }
+        if let Backup { nonce } = command {
+            ensure!(
+                role == Role::Owner && workspace == "local",
+                "Permission denied"
+            );
+            let profile = engram_protocol::data_dir()?;
+            let target = profile
+                .join(format!("backup-{}", Uuid::parse_str(&nonce)?))
+                .join("engram.sqlite");
+            ensure!(
+                target
+                    .parent()
+                    .is_some_and(|p| p.is_dir() && !p.is_symlink()),
+                "Invalid backup directory"
+            );
+            sqlx::query("VACUUM INTO ?")
+                .bind(target.to_str().context("Invalid backup path")?)
+                .execute(&self.pool)
+                .await?;
+            return Ok(json!(true));
         }
         if let GatewayLogin { issuer, secret } = command {
             ensure!(
@@ -264,6 +320,7 @@ impl Core {
             command,
             Startup { enabled: None }
                 | Snapshot
+                | SharedPage { .. }
                 | Agents
                 | Tasks
                 | Get { .. }
@@ -306,6 +363,19 @@ impl Core {
         use Command::*;
         let owner = origin == "user";
         let result = match c {
+            Backup { .. } => unreachable!(),
+            SharedPage { after } => {
+                ensure!(ws == "local", "Only the personal workspace can sync");
+                json!(rows!(
+                    db,
+                    "SELECT coalesce(sync_id,id) AS portable_id,content,kind,provenance FROM memory WHERE workspace='local' AND verified AND private=0 AND reader IS NULL AND json_extract(metadata,'$.expires') IS NULL AND coalesce(sync_id,id)>? ORDER BY coalesce(sync_id,id) LIMIT 200",
+                    after
+                ))
+            }
+            ImportNote { note } => {
+                ensure!(ws == "local", "Only the personal workspace can sync");
+                memory::import(db, &note).await?
+            }
             Snapshot => {
                 let revision = self.revision.borrow().clone();
                 let agents = rows!(
@@ -325,14 +395,17 @@ impl Core {
                 );
                 let messages = rows!(
                     db,
-                    "SELECT * FROM messages WHERE workspace=? ORDER BY id DESC LIMIT 120",
+                    "SELECT m.*,coalesce(m.thread,m.id) AS conversation_id,p.content AS parent_content FROM messages m LEFT JOIN messages p ON p.id=m.reply_to WHERE m.workspace=? ORDER BY m.id DESC LIMIT 120",
                     ws
                 );
-                let memory = memory::search(db, ws, true, "", "").await?;
+                let memory = memory::search(db, ws, "user", "", "").await?;
                 let approvals = rows!(
                     db,
-                    "SELECT * FROM approvals WHERE workspace=? ORDER BY status='pending' DESC,created DESC LIMIT 200",
-                    ws
+                    "SELECT * FROM (SELECT a.*,m.provenance,m.metadata,x.target,x.provenance AS edit_source,old.content AS previous,old.updated<>x.expected AS conflict,NULL AS options,NULL AS answer
+                      FROM approvals a LEFT JOIN memory m ON m.id=a.resource LEFT JOIN amendments x ON x.id=a.resource LEFT JOIN memory old ON old.id=x.target WHERE a.workspace=?
+                     UNION ALL SELECT id,'local','question',id,requester,'Choose an answer',prompt,CASE WHEN decided IS NULL THEN 'pending' WHEN answer IS NULL THEN 'rejected' ELSE 'approved' END,created,decided,NULL,NULL,NULL,NULL,NULL,NULL,options,answer FROM questions WHERE ?='local'
+                     ) ORDER BY status='pending' DESC,created DESC LIMIT 200",
+                    ws,ws
                 );
                 let automations = rows!(
                     db,
@@ -346,7 +419,7 @@ impl Core {
                 );
                 let connections = rows!(
                     db,
-                    "SELECT c.agent,c.platform,c.mode,c.scopes,c.declared,c.authenticated,c.active,c.revoked,c.created,(SELECT max(time) FROM audit WHERE origin=c.agent AND action='agent.get_capabilities' AND outcome='allowed') AS checked,(SELECT max(time) FROM audit WHERE origin=c.agent AND action='inbox.list' AND outcome='allowed') AS inspected, (SELECT group_concat(DISTINCT action) FROM audit WHERE origin=c.agent AND outcome='allowed' AND metadata='gateway') AS observed FROM connections c WHERE c.workspace=?",
+                    "SELECT c.agent,c.platform,c.mode,c.scopes,c.declared,c.expires,c.profile,(SELECT count(*) FROM subscriptions s WHERE s.agent=c.agent AND s.expires>unixepoch('subsec')*1000) AS subscriptions,(SELECT max(last_success) FROM subscriptions s WHERE s.agent=c.agent) AS last_push,(SELECT max(last_failure) FROM subscriptions s WHERE s.agent=c.agent) AS push_failed,c.authenticated,c.active,c.revoked,c.created,(SELECT max(time) FROM audit WHERE origin=c.agent AND action='agent.get_capabilities' AND outcome='allowed') AS checked,(SELECT max(time) FROM audit WHERE origin=c.agent AND action='inbox.list' AND outcome='allowed') AS inspected, (SELECT group_concat(DISTINCT action) FROM audit WHERE origin=c.agent AND outcome='allowed' AND metadata='gateway') AS observed FROM connections c WHERE c.workspace=?",
                     ws
                 );
                 let activity = rows!(
@@ -358,6 +431,84 @@ impl Core {
                 json!({"connections":connections,"revision":revision,"agents":agents,"tasks":tasks,"events":events,"messages":messages,"memory":memory,"approvals":approvals,"automations":automations,"audit":audit,"activity":activity,"uptime":self.started.elapsed().as_secs(),"version":env!("CARGO_PKG_VERSION")})
             }
             Pair { .. } => inbox::pair(db, ws, c).await?,
+            Pickup { id, enabled } => {
+                let scopes:String=sqlx::query_scalar("SELECT scopes FROM connections WHERE agent=? AND workspace=? AND mode!='manual' AND revoked IS NULL").bind(&id).bind(ws).fetch_one(&mut *db).await?;
+                let mut next: Vec<_> = scopes.split(',').filter(|s| *s != "work").collect();
+                if enabled {
+                    next.push("work")
+                } else {
+                    let active: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM tasks WHERE agent=? AND finished IS NULL)",
+                    )
+                    .bind(&id)
+                    .fetch_one(&mut *db)
+                    .await?;
+                    ensure!(
+                        !active,
+                        "Finish or cancel open assignments before disabling pickup."
+                    );
+                }
+                changed(exec!(
+                    db,
+                    "UPDATE connections SET scopes=? WHERE agent=?",
+                    next.join(","),
+                    &id
+                ))?;
+                changed(exec!(
+                    db,
+                    "UPDATE agents SET capabilities=? WHERE id=?",
+                    if enabled { "pickup" } else { "inbox" },
+                    &id
+                ))?;
+                json!({"id":id})
+            }
+            StopEvents { id } => {
+                exec!(
+                    db,
+                    "DELETE FROM subscriptions WHERE agent IN (SELECT agent FROM connections WHERE workspace=? AND agent=?)",
+                    ws,
+                    &id
+                );
+                json!({"id":id})
+            }
+            Rotate { id, days } => inbox::rotate(db, ws, &id, days).await?,
+            Answer { id, choice } => {
+                collaboration::answer(db, ws, &id, choice).await?;
+                json!(true)
+            }
+            SaveNote {
+                id,
+                expected,
+                content,
+                kind,
+                audience,
+            } => {
+                let note = if let Some(id) = id {
+                    let current: i64 = sqlx::query_scalar(
+                        "SELECT updated FROM memory WHERE workspace=? AND id=? AND verified",
+                    )
+                    .bind(ws)
+                    .bind(&id)
+                    .fetch_one(&mut *db)
+                    .await?;
+                    ensure!(
+                        expected == Some(current),
+                        "This entry changed. Reopen it before saving."
+                    );
+                    memory::edit(db, ws, &id, &content).await?;
+                    id
+                } else {
+                    memory::remember(db, ws, &content, &kind, true, false, "user").await?
+                };
+                memory::audience(db, ws, &note, &audience).await?;
+                json!({"id":note})
+            }
+            ReviewNote { id, audience } => {
+                let note:String=sqlx::query_scalar("SELECT a.resource FROM approvals a JOIN memory m ON a.resource=m.id WHERE a.workspace=? AND a.id=? AND a.status='pending' AND a.action='verify' AND NOT m.verified").bind(ws).bind(&id).fetch_optional(&mut *db).await?.context("New entry unavailable")?;
+                memory::audience(db, ws, &note, &audience).await?;
+                decide(db, ws, &id, true).await?;
+                json!(true)
+            }
             Revoke { id } => {
                 inbox::revoke(db, ws, &id).await?;
                 json!(true)
@@ -480,6 +631,13 @@ impl Core {
                 engine::retry(db, ws, &id).await?;
                 json!(true)
             }
+            ReplyTo { message, content } => {
+                validate(&content, 4096)?;
+                changed(exec!(db,"INSERT INTO messages(workspace,sender,recipient,task,content,time,kind,reply_to,thread,source)
+                  SELECT m.workspace,'user',m.sender,m.task,?,?,'note',m.id,m.conversation_id,'owner'
+                  FROM visible_messages m JOIN connections c ON c.agent=m.sender JOIN agents a ON c.agent=a.id WHERE m.id=? AND m.workspace=? AND m.recipient='user' AND c.revoked IS NULL AND a.enabled",content,now(),message,ws))?;
+                json!(true)
+            }
             Post { to, task, content } => {
                 validate(&content, 4096)?;
                 let connection:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM connections WHERE workspace=? AND agent=? AND revoked IS NULL)").bind(ws).bind(&to).fetch_one(&mut *db).await?;
@@ -493,18 +651,19 @@ impl Core {
                 }
                 exec!(
                     db,
-                    "INSERT INTO messages(workspace,sender,recipient,task,content,time,kind) VALUES(?,?,?,?,?,?,'note')",
+                    "INSERT INTO messages(workspace,sender,recipient,task,content,time,kind,source) VALUES(?,?,?,?,?,?,'note',?)",
                     ws,
                     origin,
                     to,
                     task,
                     content,
-                    now()
+                    now(),
+                    origin
                 );
                 json!(true)
             }
             Search { query, source } => {
-                json!(memory::search(db, ws, owner, &query, &source).await?)
+                json!(memory::search(db, ws, origin, &query, &source).await?)
             }
             Remember {
                 content,
@@ -600,6 +759,9 @@ async fn decide(db: &mut Db, ws: &str, id: &str, allow: bool) -> Result<()> {
         now(),
         id
     ))?;
+    if action == "verify" && memory::apply_amendment(db, &resource, allow).await? {
+        return Ok(());
+    }
     match action.as_str() {
         "run" if allow => changed(exec!(
             db,

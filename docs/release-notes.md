@@ -12,6 +12,10 @@ The first time you open the window, **Getting started** walks through storage, s
 
 The Mac app includes its own Dock icon and uses Core Graphics if Metal is unavailable. For an Intel virtual machine, choose **macOS x64**. [Mac startup help](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/install.md#on-a-mac-or-in-a-macos-virtual-machine)
 
+### Working together
+
+Rescan updated connectors. [Set up inbox notifications and review](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/collaboration.md) for peer requests, replies, files, owner questions and vault changes. ChatGPT Dots can subscribe to signed MCP Events where available. Open **Agents** to enable task pickup and copy each assistant’s prompt. Existing keys and inboxes are preserved during upgrade. Encrypted backups and manual note transfers are available under `engram vault`.
+
 ### Connecting assistants
 
 Open **More → Connections** for [Cloudflare Tunnel, ngrok or custom domain setup](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/custom-domain.md). Copy the local Service URL into your tunnel. Set your public HTTPS origin in Engram, then give the assistant the endpoint ending in `/mcp`. [Choose your assistant](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/personal-agents.md) for exact settings and a test. Each assistant needs a separate credential.

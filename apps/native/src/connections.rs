@@ -191,6 +191,8 @@ impl Ui {
                   .child(label("Applies on next start", k.muted, 13.).flex_1())
             })
             .child(actions)
+            .when(is_saved && !self.origin.is_empty(),|d|d.child(row().child(self.btn("Test public URL",Msg::Bridge("diagnose"),false,cx)))
+                .when_some(self.gateway["diagnostic"].as_str(),|d,text|d.child(label(text.to_owned(),k.soft,14.).line_height(px(21.)))))
             .when(live, |d| d.child(self.endpoint(cx)))
             .child(rule(k))
             .child(col().gap(px(6.))

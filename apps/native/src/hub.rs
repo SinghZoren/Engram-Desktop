@@ -70,6 +70,9 @@ impl Ui {
                     .px(px(6.))
                     .gap(px(4.))
                     .child(icon("shield-check", 18., k.soft))
+                    .when(pending > 0 && !compact, |d| {
+                        d.child(strong("Review", k.soft, 13.))
+                    })
                     .when(pending > 0, |d| {
                         d.child(strong(pending.to_string(), k.accent, 12.))
                     }),

@@ -123,14 +123,17 @@ function client({ id, token }, keyHeader = false) {
     return result.structuredContent?.data;
   }
   async function connect() {
-    await rpc("initialize", {
+    const info = await rpc("initialize", {
       protocolVersion: version,
       clientInfo: { name: "simulated-external", version: "1" },
       capabilities: {},
     });
+    assert.deepEqual(info.capabilities.events, {});
     await rpc("notifications/initialized", {}, true);
+    const catalog=await rpc("events/list",{});
+    assert.equal(catalog.events[0].name,"inbox.message");
     const { tools } = await rpc("tools/list", {});
-    assert.equal(tools.length, 13);
+    assert.equal(tools.length, 23);
     assert.equal(
       (
         await call("agent.register", {
@@ -141,7 +144,7 @@ function client({ id, token }, keyHeader = false) {
     );
     assert.equal((await call("agent.get_capabilities")).agent, id);
   }
-  return { request, connect, call };
+  return { request, connect, call, rpc };
 }
 try {
   await boot();
@@ -267,7 +270,7 @@ try {
     true,
   );
   console.log(
-    "Two MCP clients authenticated. All 13 tools discovered. Scope escalation rejected.",
+    "Two MCP clients authenticated. All 23 tools discovered. Scope escalation rejected.",
   );
   cli("memory", "add", "Launch window is October. Send the preview to the design team first.");
   cli("memory", "add", "Private launch notes", "--private");
@@ -410,7 +413,90 @@ try {
   }
   if (walkthrough || process.argv.includes("--show"))
     await inspectDesktop("Inspect the completed handoff and inbox.");
-  pipe = spawn(exe("engram-gateway"), ["--stdio"], {
+  const peer = pair("Researcher", "custom", "inbox,work,search,messages,propose");
+  const other = client(peer);
+  await other.connect();
+  const eventArgs = {name:"inbox.message",arguments:{kind:"note"},delivery:{mode:"webhook",url:"https://127.0.0.1/blocked",secret:"whsec_"+Buffer.alloc(32).toString("base64")}};
+  await assert.rejects(other.rpc("events/subscribe", eventArgs), /-32015/);
+  await other.rpc("events/unsubscribe", {...eventArgs,delivery:{mode:"webhook",url:"https://example.org/callback"}});
+  const feed = await other.call("events.since");
+  const wait = other.call("inbox.wait", {cursor:feed.cursor, seconds:3});
+  await sleep(100);
+  const post = {to:peer.id,content:"Check the source",source:"email · forwarded",key:"origin"};
+  const sent = await first.call("messages.send",post);
+  assert.deepEqual(await first.call("messages.send",post),sent);
+  const arrival = await wait;
+  assert.equal(arrival.unread,1);
+  assert.equal(arrival.events[0].kind,"inbox");
+  assert.deepEqual((await other.call("events.since",{cursor:arrival.cursor})).events,[]);
+  const [mail] = await other.call("inbox.list");
+  assert.equal(mail.sender_name,"Claude");
+  assert.equal(mail.source,post.source);
+  const reply = {to:a.id, reply_to:sent.id, content:"Yes", key:"answer"};
+  await other.call("messages.send",{...reply,to:b.id},true);
+  await other.call("messages.send",reply);
+  const thread = await first.call("messages.read",{conversation_id:sent.id});
+  assert.equal(thread.length,2);
+  assert.equal(thread[0].reply_to,mail.id);
+  assert.equal(thread[1].receipt,"delivered");
+  assert.deepEqual(await second.call("messages.read",{conversation_id:sent.id}),[]);
+  await other.call("inbox.acknowledge",{id:mail.id});
+  assert.equal((await first.call("messages.read",{conversation_id:sent.id}))[1].receipt,"acknowledged");
+  const brief = {to:peer.id,title:"Review launch",brief:"Check the release checklist",priority:3,deadline:Date.now()+600000,acceptance_criteria:["Two findings"],constraints:"Use only the supplied source",output_format:"Markdown",key:"peer-task"};
+  const requested = await first.call("tasks.request",brief);
+  assert.equal(requested.status,"waiting_for_approval");
+  assert.deepEqual(await first.call("tasks.request",brief),requested);
+  await first.call("tasks.request",{...brief,title:"Changed"},true);
+  await other.call("tasks.get",{id:requested.id},true);
+  await other.call("tasks.claim",{id:requested.id,key:"early"},true);
+  assert.equal((await other.call("inbox.list")).length,0);
+  const reviewOf = (resource) => cli("approvals").find(x=>x.resource===resource && x.status==="pending").id;
+  cli("decide",reviewOf(requested.id),"--approve");
+  const lease = await other.call("tasks.claim",{id:requested.id,key:"claim"});
+  await second.call("tasks.get",{id:requested.id},true);
+  const bundle = await first.call("tasks.get",{id:requested.id});
+  assert.equal(bundle.task.owner_name,"Researcher");
+  assert.equal(bundle.task.status,"running");
+  assert.deepEqual(bundle.task.brief_data.acceptance_criteria, brief.acceptance_criteria);
+  const attachment = {to:a.id, task:requested.id, filename:"preview.md",data:"AAEC",key:"first_chunk",more:true};
+  const chunk = await other.call("artifacts.put",attachment);
+  assert.equal(chunk.offset,3);
+  const file = await other.call("artifacts.put",{...attachment,more:false,data:"AwQ=",offset:chunk.offset,key:"second_chunk"});
+  assert.equal(file.size,5);
+  assert.equal((await first.call("artifacts.read",{id:file.id})).data,"AAECAwQ=");
+  await second.call("artifacts.read",{id:file.id},true);
+  assert.equal((await first.call("search",{query:"preview"})).artifacts[0].sha256,file.sha256);
+  await other.call("tasks.submit_result",{id:requested.id,lease:lease.lease,summary:"Two findings",key:"result"});
+  assert.equal((await first.call("tasks.get",{id:requested.id})).task.status,"completed");
+  assert.equal((await first.call("inbox.list")).filter(x=>x.task===requested.id && x.kind==="result").length,1);
+  const proposalArgs = {content:"Confidential zebra",source:"Project email",tags:["draft"],confidence:80,project:"Docs",key:"suggest"};
+  const suggestionId=(await other.call("memory.propose",proposalArgs)).proposal;
+  assert.equal((await other.call("memory.proposals",{status:"pending"}))[0].proposal,suggestionId);
+  cli("decide",reviewOf(suggestionId),"--approve","--audience",peer.id);
+  const [only] = await other.call("memory.search",{query:"zebra"});
+  assert.equal(only.provenance,proposalArgs.source);
+  assert.equal((await other.call("memory.proposals"))[0].status,"approved");
+  assert.deepEqual(await second.call("memory.search",{query:"zebra"}),[]);
+  assert.deepEqual((await second.call("search",{query:"zebra"})).memory,[]);
+  const edit = {target:only.id,expected:only.updated,action:"edit",content:"Corrected zebra",key:"correct"};
+  const update = await other.call("memory.propose",edit);
+  cli("decide",reviewOf(update.proposal),"--approve");
+  const [updated] = await other.call("memory.search",{query:"zebra"});
+  assert.equal(updated.content,edit.content);
+  await other.call("memory.propose",{...edit,key:"stale"},true);
+  await other.call("memory.propose",{action:"delete",target:only.id,expected:updated.updated,key:"delete"});
+  cli("decide",reviewOf(only.id),"--approve");
+  assert.deepEqual(await other.call("memory.search",{query:"zebra"}),[]);
+  const question = await other.call("decisions.request",{question:"Which format?",options:["PDF","Markdown"],key:"choice"});
+  cli("answer",question.id,"2");
+  assert.equal((await other.call("decisions.list"))[0].answer,"Markdown");
+  const rotated=cli("personal","rotate",peer.id,"--days","7");
+  assert.equal((await other.request({})).status,401);
+  assert.equal((await client(rotated).call("agent.get_capabilities")).agent,peer.id);
+  cli("personal","revoke",peer.id);
+  assert((await first.call("events.since")).events.some(e=>e.kind==="peer.revoked" && e.actor===peer.id));
+  console.log("Event discovery, waiting, scoped threads, peer tasks, attachments, proposals, questions and key rotation passed.");
+  pipe = spawn(exe("engram-gateway"), ["--stdio", "--claude-channel"], {
     env: { ...env, ENGRAM_ACCESS_TOKEN: a.token },
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -444,8 +530,12 @@ try {
     },
     1,
   );
-  await receive(1);
+  const initialized = await receive(1);
+  assert.deepEqual(initialized.capabilities.experimental["claude/channel"],{});
   send("notifications/initialized", {});
+  const notice = JSON.parse((await lines.next()).value);
+  assert.equal(notice.method,"notifications/claude/channel");
+  assert(!JSON.stringify(notice).includes("Two findings"));
   const capabilities = { name: "engram.agent.get_capabilities", arguments: {} };
   send("tools/call", capabilities, 2);
   assert.equal((await receive(2)).structuredContent.data.agent, a.id);

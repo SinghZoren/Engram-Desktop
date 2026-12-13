@@ -30,6 +30,32 @@ pub enum Command {
         subject: String,
         client: String,
     },
+    Pickup {
+        id: String,
+        enabled: bool,
+    },
+    StopEvents {
+        id: String,
+    },
+    Rotate {
+        id: String,
+        days: Option<u32>,
+    },
+    SaveNote {
+        id: Option<String>,
+        expected: Option<i64>,
+        content: String,
+        kind: String,
+        audience: String,
+    },
+    ReviewNote {
+        id: String,
+        audience: String,
+    },
+    Answer {
+        id: String,
+        choice: Option<u32>,
+    },
     Revoke {
         id: String,
     },
@@ -78,6 +104,15 @@ pub enum Command {
         provider: String,
         secret: String,
     },
+    Backup {
+        nonce: String,
+    },
+    SharedPage {
+        after: String,
+    },
+    ImportNote {
+        note: Value,
+    },
     Snapshot,
     Watch {
         revision: String,
@@ -113,6 +148,10 @@ pub enum Command {
     },
     Retry {
         id: String,
+    },
+    ReplyTo {
+        message: i64,
+        content: String,
     },
     Post {
         to: String,
@@ -330,7 +369,7 @@ pub async fn respond(
     send(io, &bytes).await
 }
 pub async fn call(dir: &Path, role: Role, workspace: &str, command: Command) -> Result<Value> {
-    let limit = if matches!(command, Command::Watch { .. }) {
+    let limit = if matches!(command, Command::Watch { .. } | Command::Backup { .. }) {
         40
     } else {
         12

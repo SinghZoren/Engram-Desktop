@@ -144,7 +144,7 @@ If you see `UNIQUE constraint failed: agents.workspace, agents.name`, an older C
 
 ## Activity and control
 
-**Configured** means Engram created the identity. **Authenticated** means a credential was accepted. **Recently active** means Engram observed a successful operation in the past five minutes. **Idle** means it has been quiet. MCP clients send individual requests. Engram cannot wake an assistant or guarantee it will poll an inbox.
+**Configured** means Engram created the identity. **Authenticated** means a credential was accepted. **Recently active** means Engram observed a successful operation in the past five minutes. **Idle** means it has been quiet. Open the assistant in **Agents** to see event subscriptions and copy an inbox prompt. [Set up notifications or check-ins](collaboration.md#get-notified) for the intended chat. A connected account alone does not start a monitoring task.
 
 For 401 errors, confirm the key belongs to an active grant, check the prefix and use a single header. For 403, 404 or 502 see [tunnel checks](custom-domain.md#verify-the-connection). If calls succeed but a tool is denied, inspect **Agents → your assistant → Access to this workspace**. Never send a key to the assistant in chat for debugging.
 

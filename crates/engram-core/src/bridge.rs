@@ -233,7 +233,7 @@ impl Gateway {
         };
         let port = guard.as_ref().map_or(port, |p| p.0);
         match action {
-            "detect" | "status" => {}
+            "detect" | "status" | "diagnose" => {}
             "save" => saved.as_ref().unwrap().save(&profile)?,
             "stop" => {
                 let (_, mut child) = guard
@@ -297,12 +297,80 @@ impl Gateway {
             _ => bail!("Unknown gateway action"),
         }
         let health = probe(port).await.ok();
+        let diagnostic = if action == "diagnose" {
+            let origin = saved.as_ref().map(|v| v.public_url.as_str()).unwrap_or("");
+            let local = health.as_ref().and_then(|v| v["endpoint"].as_str());
+            Some(diagnose(origin, local).await)
+        } else {
+            None
+        };
         Ok(
-            json!({"managed":guard.is_some(),"port":port,"health":health,"saved":saved,"environment_oauth":std::env::var_os("ENGRAM_ISSUER").is_some()}),
+            json!({"diagnostic":diagnostic,"managed":guard.is_some(),"port":port,"health":health,"saved":saved,"environment_oauth":std::env::var_os("ENGRAM_ISSUER").is_some()}),
         )
     }
 }
 
+// Only the owner can initiate this probe. Never send credentials or follow redirects.
+async fn diagnose(origin: &str, local: Option<&str>) -> &'static str {
+    let Some(endpoint) = local else {
+        return "Start the local gateway before checking the tunnel.";
+    };
+    if origin.is_empty() {
+        return "Save a public HTTPS origin first.";
+    }
+    if endpoint != format!("{origin}/mcp") {
+        return "The running gateway uses a different origin. Restart it with the saved settings.";
+    }
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(Duration::from_secs(6))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    else {
+        return "Could not initialize HTTPS.";
+    };
+    let Ok(response) = client
+        .post(endpoint)
+        .json(&json!({"jsonrpc":"2.0","method":"ping","id":1}))
+        .send()
+        .await
+    else {
+        return "No HTTPS response. Check DNS, the certificate and whether the tunnel is connected.";
+    };
+    let headers = response.headers();
+    if headers
+        .get("cf-mitigated")
+        .is_some_and(|v| v == "challenge")
+    {
+        return "Cloudflare issued a browser challenge. Check the event for this /mcp request in Cloudflare Security, including Browser Integrity Check.";
+    }
+    match response.status().as_u16() {
+        401 if headers
+            .get("www-authenticate")
+            .and_then(|s| s.to_str().ok())
+            .is_some_and(|v| {
+                v.contains(r#"realm="engram""#)
+                    || v.contains(&format!(
+                        "{origin}/.well-known/oauth-protected-resource/mcp"
+                    ))
+            }) =>
+        {
+            "The public endpoint returned the expected Engram sign-in challenge. Now test your assistant in Agents."
+        }
+        403 => {
+            "Access denied. In the tunnel, clear the HTTP Host Header placeholder or use the public hostname without https://. Check Cloudflare Security events for blocked requests."
+        }
+        502 | 503 | 504 | 530 => {
+            "The proxy could not serve Engram. Check the tunnel connection, Service URL and loopback port."
+        }
+        300..=399 => {
+            "The endpoint redirects. Check the domain and any extra sign-in page in front of /mcp."
+        }
+        _ => {
+            "Unexpected response. Check that POST /mcp reaches this gateway and preserves the public Host header."
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

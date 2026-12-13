@@ -163,6 +163,7 @@ struct Ui {
     page: Page,
     filter: &'static str,
     agent_filter: String,
+    conversation: Option<i64>,
     focus: FocusHandle,
     ink: Ink,
     motion: bool,
@@ -205,6 +206,7 @@ impl Ui {
             page: Page::Hub,
             filter: "All",
             agent_filter: String::new(),
+            conversation: None,
             focus,
             ink: Ink::new(!theme_file().is_some_and(|p| p.exists())),
             motion: !cfg!(target_os = "macos")
@@ -266,6 +268,7 @@ impl Ui {
         self.prompt = cx.new(|cx| TextInput::new("", "Search your vault…", false, false, cx));
         self.filter = "All";
         self.agent_filter.clear();
+        self.conversation = None;
         self.gateway = Value::Null;
         self.memory_results = None;
         self.startup = None;
@@ -367,7 +370,7 @@ impl Ui {
                         if app.sheet == Some(Sheet::NewTask) {
                             app.page = Page::Tasks;
                             app.filter = "All";
-                        } else if app.sheet == Some(Sheet::Note) {
+                        } else if matches!(app.sheet,Some(Sheet::Note|Sheet::Edit)) {
                             app.page = Page::Memory;
                             app.filter = "All";
                             app.memory_results = None;
@@ -383,7 +386,7 @@ impl Ui {
                         app.toast("Saved", cx)
                     }
                     Reply::Pair => {
-                        let platform = app.form.id.clone();
+                        let platform = if app.sheet==Some(Sheet::Contact){app.form.val("platform").to_owned()}else{app.form.id.clone()};
                         let mode = app.form.val("mode").to_owned();
                         let route = app.form.val("route").to_owned();
                         app.dismiss();
@@ -460,6 +463,7 @@ impl Ui {
             _ => "All",
         };
         self.agent_filter.clear();
+        self.conversation = None;
         self.memory_results = None;
         if page == Page::Settings {
             self.cli = Some(cli::check().unwrap_or_else(|e| cli::Status {
@@ -571,6 +575,14 @@ impl Ui {
             }
             Msg::Run(cmd) => {
                 let r = match cmd {
+                    Command::Rotate { ref id, .. } => {
+                        let c = find(&self.data, "connections", id);
+                        self.form
+                            .values
+                            .insert("platform", string(c, "platform").into());
+                        self.form.values.insert("mode", "token".into());
+                        Reply::Pair
+                    }
                     Command::Startup { .. } => Reply::Startup,
                     Command::Shutdown => Reply::Stop,
                     _ => Reply::Save,
@@ -603,7 +615,19 @@ impl Ui {
                 }
             }
             Msg::Select(k, v) => {
-                if k == "thread" {
+                if k == "conversation" {
+                    self.conversation = v.parse().ok();
+                    self.filter = "All";
+                } else if k == "reply" {
+                    if let Some(m) = list(&self.data, "messages")
+                        .iter()
+                        .find(|m| m["id"].as_i64().is_some_and(|n| Some(n) == v.parse().ok()))
+                    {
+                        let sender = string(m, "sender").to_owned();
+                        self.open_form(Sheet::Post, sender, w, cx);
+                        self.form.values.insert("reply", v);
+                    }
+                } else if k == "thread" {
                     self.go(Page::Inbox, cx);
                     self.agent_filter = v;
                 } else if k == "model" {
@@ -611,6 +635,7 @@ impl Ui {
                     self.form.extra = Value::Null;
                 } else if k == "agent_filter" {
                     self.agent_filter = v;
+                    self.conversation = None;
                     self.dismiss();
                 } else {
                     if k == "agent" && self.form.val("then") == v {
