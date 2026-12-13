@@ -179,6 +179,8 @@ impl Ui {
             .child(row().justify_between()
                 .child(strong(if live && !managed { "Externally managed" } else { "Local gateway" }, k.text, 18.))
                 .child(status(if self.busy { "Checking…" } else if live { "Reachable" } else { "Offline" }, k)))
+            .when_some(self.gateway["health"]["tool_count"].as_u64(),|d,count|d.child(label(format!("{count} tools · inbox.message events available"),k.green,14.)))
+            .when(!live && is_saved, |d| d.child(label("Gateway offline. Start it here before rescanning any connector. To restore it on launch, open Settings → Background.",k.accent,14.).line_height(px(20.))))
             .child(rule(k))
             .child(self.input("port", "Loopback port", cx))
             .child(col().gap(px(6.)).child(strong("Service URL", k.soft, 13.)).child(address))

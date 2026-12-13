@@ -247,8 +247,7 @@ pub fn run(runtime: Handle) {
     let dir = engram_protocol::data_dir().expect("Engram profile");
     if testing() {
         assert!(
-            background
-                && std::env::var_os("ENGRAM_HOME").is_some()
+            std::env::var_os("ENGRAM_HOME").is_some()
                 && dir
                     .file_name()
                     .unwrap()
@@ -294,17 +293,19 @@ pub fn run(runtime: Handle) {
         .detach();
         if background {
             cx.set_activation_policy(ActivationPolicy::Accessory);
-        } else {
+        } else if !testing() {
             let _ = tx.try_send(Action::Open);
         }
         cx.spawn(async move |cx| {
-            if background {
-                let restore = dir.join(RESTORE).is_file();
+            // A normal relaunch after Quit must restore the same gateway as OS sign-in.
+            // A second launch forwarded to the existing instance never overrides Stop.
+            let restore = primary && dir.join(RESTORE).is_file();
+            if background || restore || testing() {
                 let result = runtime.spawn(login(dir, restore)).await;
                 let ready = cx.update(|cx| {
                     let Some(state) = cx.try_global::<Resident>() else {
-                        cx.quit();
-                        return false;
+                        if background { cx.quit(); }
+                        return !background;
                     };
                     if !matches!(result, Ok(Ok(()))) {
                         let _ = state.icon.set_tooltip(Some("Engram · Check Connections"));

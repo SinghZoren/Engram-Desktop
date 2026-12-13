@@ -107,7 +107,7 @@ Open **Personal → Settings → Background** to choose what happens.
 | --- | --- |
 | Keep Engram in the system tray or menu bar | On by default. Turn it off to remove the icon when you close the window. Core still runs independently. |
 | Start Engram with Windows or at sign-in | Launches quietly without a window when you sign in to the computer. Opening Engram yourself still shows the hub. |
-| Start the gateway at sign-in | Appears when startup is enabled. First save the port and public origin under **More → Connections**. Turn this on to let assistants reconnect automatically. The gateway stays off by default. |
+| Start the gateway with Engram | First save the port and public origin under **More → Connections**. This opt-in applies to normal launches and sign-in launches. If you already enabled the old sign-in switch, Engram keeps that preference. Opening a window from the tray leaves a manually stopped gateway off. |
 
 ![Windows background settings with both startup options enabled](background.png)
 

@@ -63,7 +63,7 @@ enum Action {
 enum Personal {
     /// Save a local port and public origin, or control the MCP gateway.
     Gateway {
-        #[arg(value_parser = ["start", "stop", "status", "detect", "save", "diagnose"])]
+        #[arg(value_parser = ["start", "resume", "stop", "status", "detect", "save", "diagnose"])]
         action: String,
         #[arg(long, default_value = "")]
         public_url: String,

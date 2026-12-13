@@ -25,7 +25,7 @@
 
 Ask Claude to remember that every video preview needs captions. Approve the suggestion in Engram. When Muse checks the project notes, it can find that decision without you copying a conversation between chats.
 
-Each assistant gets its own inbox and [MCP permissions](docs/gateway.md). Let a Dot [watch for new messages](docs/collaboration.md#chatgpt-dot), ask Duet to review a file and share the final note with just Muse. You decide which requests and vault changes go through.
+Each assistant gets its own inbox and [MCP permissions](docs/gateway.md). [Wake a Dot or Grok Bot](docs/collaboration.md#get-notified), schedule inbox checks with Duet or Muse, or get a reply from a [local model](docs/collaboration.md#local-models-and-api-workers). You decide which requests and vault changes go through.
 
 <p align="center">
   <a href="https://github.com/SinghZoren/Engram-Desktop/releases"><img src="docs/download.svg" height="44" alt="Desktop releases"></a>&nbsp;

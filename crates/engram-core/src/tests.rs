@@ -760,3 +760,113 @@ async fn transfer_only_permanent_shared_entries_and_review_edits() -> Result<()>
     assert_eq!(back[0]["portable_id"], shared[0]["portable_id"]);
     Ok(())
 }
+
+#[tokio::test]
+async fn local_inbox_approval_automatic_limit_and_reply_delivery() -> Result<()> {
+    use axum::{Json, Router, routing::post};
+    let (_dir, core) = db().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let http = tokio::spawn(async move {
+        let server = Router::new().route(
+            "/v1/chat/completions",
+            post(|Json(body): Json<Value>| async move {
+                assert_eq!(body["model"], "local-test");
+                assert!(body["messages"].to_string().contains("Synthetic"));
+                Json(json!({"choices":[{"message":{"content":"Model answered"}}]}))
+            }),
+        );
+        axum::serve(listener, server).await.unwrap();
+    });
+    let agent = run(
+        &core,
+        LocalWorker {
+            name: "Studio".into(),
+            runtime: "lmstudio".into(),
+            model: "local-test".into(),
+            port,
+            secret: String::new(),
+        },
+    )
+    .await;
+    let worker = agent["id"].as_str().unwrap();
+    let set = |mode: &str| WorkerInbox {
+        id: worker.into(),
+        mode: mode.into(),
+    };
+    let peer = run(
+        &core,
+        Pair {
+            name: "Muse".into(),
+            platform: "muse".into(),
+            mode: "token".into(),
+            scopes: vec!["inbox".into(), "messages".into()],
+            issuer: String::new(),
+            subject: String::new(),
+            client: String::new(),
+        },
+    )
+    .await;
+    let proof = engram_protocol::token_proof(peer["token"].as_str().unwrap());
+    let op = |operation: &str, args: Value| Gateway {
+        proof: proof.clone(),
+        operation: operation.into(),
+        body: args.to_string(),
+    };
+    let send = |key: &str| {
+        op(
+            "messages.send",
+            json!({"key":key,"content":"Synthetic test","to":worker}),
+        )
+    };
+    let gateway = |cmd| core.execute(Role::Gateway, "local", cmd);
+    assert!(gateway(send("one")).await.is_err());
+    assert!(gateway(set("auto")).await.is_err());
+    assert!(
+        core.execute(Role::Bridge, "local", set("auto"))
+            .await
+            .is_err()
+    );
+    run(&core, set("review")).await;
+    let dir = gateway(op("workspace.get_context", json!({}))).await?;
+    assert!(
+        dir["peers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["id"] == worker && w["worker_inbox"] == "review")
+    );
+    let original = gateway(send("one")).await?;
+    assert_eq!(original["receipt"], "waiting_for_approval");
+    assert_eq!(original, gateway(send("one")).await?);
+    let snap = run(&core, Snapshot).await;
+    assert_eq!(snap["tasks"].as_array().unwrap().len(), 1);
+    let scheduler = core.start();
+    run(
+        &core,
+        Decide {
+            id: snap["approvals"][0]["id"].as_str().unwrap().into(),
+            allow: true,
+        },
+    )
+    .await;
+    wait_for(&core, 1).await;
+    let inbox = gateway(op("inbox.list", json!({}))).await?;
+    assert_eq!(inbox[0]["content"], "Model answered");
+    assert_eq!(inbox[0]["reply_to"], original["id"]);
+    run(&core, set("auto")).await;
+    let request=gateway(op("tasks.request",json!({"key":"formal","to":worker,"title":"Draft","brief":"Synthetic request","constraints":"No tools"}))).await?;
+    assert_eq!(request["status"], "waiting_for_approval");
+    for n in 1..=7 {
+        let response = gateway(send(&format!("auto-{n}"))).await?;
+        assert_eq!(response["queued"], n <= 6);
+    }
+    wait_for(&core, 7).await;
+    let results = gateway(op("inbox.list", json!({}))).await?;
+    assert_eq!(results.as_array().unwrap().len(), 7);
+    run(&core, set("off")).await;
+    assert!(gateway(send("later")).await.is_err());
+    scheduler.abort();
+    http.abort();
+    Ok(())
+}

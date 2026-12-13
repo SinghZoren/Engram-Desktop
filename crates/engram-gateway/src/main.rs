@@ -209,7 +209,7 @@ async fn main() -> Result<()> {
     });
     let router=Router::new()
  .route("/mcp",post(mcp))
- .route("/health",get(|State(g):State<Arc<Gateway>>|async move{Json(json!({"service":"engram-gateway","endpoint":format!("{}/mcp",g.base),"api_key_header":true,"oauth":g.oauth.is_some(),"oauth_issuer":g.oauth.as_ref().map(|auth| &auth.issuer),"poppy":g.poppy&&g.oauth.is_some()}))}))
+ .route("/health",get(|State(g):State<Arc<Gateway>>|async move{Json(json!({"service":"engram-gateway","tool_count":tools::Connection::tool_count(),"events":["inbox.message"],"endpoint":format!("{}/mcp",g.base),"api_key_header":true,"oauth":g.oauth.is_some(),"oauth_issuer":g.oauth.as_ref().map(|auth| &auth.issuer),"poppy":g.poppy&&g.oauth.is_some()}))}))
  .route("/.well-known/oauth-protected-resource/mcp",get(|State(g):State<Arc<Gateway>>|async move{g.metadata(format!("{}/mcp",g.base))}))
  .route("/.well-known/oauth-protected-resource",get(|State(g):State<Arc<Gateway>>|async move{g.metadata(g.base.clone())}))
  .route("/.well-known/poppy.json",get(discovery))

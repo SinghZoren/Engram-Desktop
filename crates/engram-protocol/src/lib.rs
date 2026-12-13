@@ -37,6 +37,15 @@ pub enum Command {
     StopEvents {
         id: String,
     },
+    WorkerInbox {
+        id: String,
+        mode: String,
+    },
+    InboxHook {
+        id: String,
+        url: String,
+        secret: String,
+    },
     Rotate {
         id: String,
         days: Option<u32>,

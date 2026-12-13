@@ -1,12 +1,18 @@
 Engram gives your assistants a shared vault on your computer. Connect them over MCP, approve the notes they suggest and see what they send each other.
 
+### Inbox wakeups
+
+Engram can now restore your saved gateway on normal launches and at sign-in. If ChatGPT sees 13 tools or returns `-32603`, open **More → Connections**, check for **23 tools**, then refresh the plugin while the gateway is online. [Check the connection and set up wakeups](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/collaboration.md).
+
+Choose a Dot subscription, Grok Bot webhook or provider routine. Local workers start private. Open a worker to enable reviewed requests or limited automatic replies on a trusted local model.
+
 ### Get started
 
 1. Download the archive for your system. Choose **macOS arm64** for Apple silicon or **macOS x64** for Intel.
 2. Extract the whole archive to a private folder you plan to keep. Launch **engram-desktop.exe** on Windows, **Engram.app** on macOS or **engram-desktop** on Linux.
 3. Choose **Try demo** to explore offline. Open **Settings → Vault location** to move the database to another local drive. Choose **Settings → Install CLI**, open a fresh terminal and run `engram` for interactive search, notes, assistant messages and approvals.
 
-Close the window to leave Engram in the tray or menu bar. In **Settings → Background**, enable quiet startup at sign-in. To bring assistants back online too, save your gateway settings and enable **Start the gateway at sign-in**. Keep your tunnel running separately. Choose **Quit Engram and stop Core** from the icon menu to shut down.
+Close the window to leave Engram in the tray or menu bar. In **Settings → Background**, enable quiet startup at sign-in. To bring assistants back online too, save your gateway settings and enable **Start the gateway with Engram**. Keep your tunnel running separately. Choose **Quit Engram and stop Core** from the icon menu to shut down.
 
 The first time you open the window, **Getting started** walks through storage, sharing and your chosen connection. Try an example approval without writing to your vault. **Resume guide** returns from a setup page. Replay it from **Settings → Getting started**.
 

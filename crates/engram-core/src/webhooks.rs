@@ -60,6 +60,55 @@ fn identity(agent: &str, p: &Value) -> Result<(String, String, Url)> {
     let digest = engram_protocol::digest(&json!([agent, url.as_str(), NAME, filter]).to_string());
     Ok((format!("sub_{digest}"), filter.into(), url))
 }
+// Only the local owner may add a bearer-authenticated automation URL.
+// MCP subscribers always use the verified Standard Webhooks path.
+pub(super) async fn configure_routine(
+    db: &mut Db,
+    profile: &Path,
+    agent: &str,
+    url: &str,
+    secret: &str,
+) -> Result<()> {
+    ensure!(sqlx::query_scalar::<_,bool>(
+        "SELECT EXISTS(SELECT 1 FROM connections c JOIN agents a ON a.id=c.agent WHERE c.agent=? AND a.enabled AND c.workspace='local' AND c.revoked IS NULL AND c.mode!='manual' AND (c.expires IS NULL OR c.expires>?))"
+    ).bind(agent).bind(now()).fetch_one(&mut *db).await?, "Choose an enabled MCP assistant");
+    let (_, _, endpoint) = identity(
+        agent,
+        &json!({"name":NAME,"delivery":{"mode":"webhook","url":url}}),
+    )
+    .context("Enter the complete public HTTPS URL for this routine")?;
+    let key = secret.trim();
+    ensure!(
+        !key.starts_with("eg_"),
+        "Use the receiving routine's secret. Engram access keys cannot be used here."
+    );
+    ensure!(
+        !key.is_empty() && key.len() <= 2048 && key.bytes().all(|b| b.is_ascii_graphic()),
+        "Paste the raw routine key without the Bearer prefix"
+    );
+    let id = format!("hook_{}", uid());
+    let dest = Destination {
+        url: endpoint.to_string(),
+        secret: key.to_owned(),
+        previous: None,
+    };
+    let encrypted = dest.seal(profile, &id)?;
+    // A replacement cannot inherit pending deliveries for the previous address.
+    exec!(
+        db,
+        "DELETE FROM subscriptions WHERE agent=? AND id GLOB 'hook_*'",
+        agent
+    );
+    exec!(
+        db,
+        "INSERT INTO subscriptions(id,agent,filter,destination,verified,expires) VALUES(?,?,'',?,0,?)",
+        id,
+        agent,
+        encrypted,
+        i64::MAX
+    );
+    Ok(())
+}
 pub async fn unsubscribe(db: &mut Db, agent: &str, p: &Value) -> Result<Value> {
     let (id, ..) = identity(agent, p)?;
     exec!(
@@ -196,6 +245,18 @@ impl Destination {
         body: Value,
         challenge: Option<&str>,
     ) -> Result<u16> {
+        if id.starts_with("hook_") {
+            ensure!(challenge.is_none(), "A routine is owner-configured");
+            // Retain the event ID across retries. No inbox content, agent names or connector tokens.
+            let response = client
+                .post(&self.url)
+                .bearer_auth(&self.secret)
+                .header("Idempotency-Key", event)
+                .json(&body)
+                .send()
+                .await?;
+            return Ok(response.status().as_u16());
+        }
         let bytes = body.to_string();
         let secs = now() / 1000;
         let mut sig = signature(&self.secret, event, secs, &bytes)?;
@@ -392,7 +453,14 @@ async fn settle(db: &mut Db, sub: &str, id: &str, attempt: i64, code: u16) -> Re
             now(),
             sub
         );
-        if attempt < 5 && matches!(code, 0 | 408 | 425 | 429 | 500..=599) {
+        // A routine may start a run even when its HTTP response gets lost.
+        // Retry only explicit throttling for these non-MCP destinations.
+        let retry = if sub.starts_with("hook_") {
+            code == 429
+        } else {
+            matches!(code, 0 | 408 | 425 | 429 | 500..=599)
+        };
+        if attempt < 5 && retry {
             exec!(
                 db,
                 "UPDATE deliveries SET attempts=attempts+1,due=? WHERE id=?",
@@ -525,6 +593,124 @@ mod tests {
         task.abort();
     }
 
+    #[tokio::test]
+    async fn routine_auth_is_owner_only_and_scoped() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let core = Core::open(&temp.path().join("vault.db")).await?;
+        let recipient = core
+            .execute(
+                Role::Owner,
+                "local",
+                Command::Pair {
+                    name: "Bot".into(),
+                    platform: "grok".into(),
+                    mode: "token".into(),
+                    scopes: vec!["inbox".into()],
+                    issuer: String::new(),
+                    subject: String::new(),
+                    client: String::new(),
+                },
+            )
+            .await?;
+        let id = recipient["id"].as_str().unwrap();
+        let hook = Command::InboxHook {
+            id: id.into(),
+            url: "https://example.org/unique".into(),
+            secret: "test-hook-key".into(),
+        };
+        assert!(
+            core.execute(Role::Gateway, "local", hook.clone())
+                .await
+                .is_err()
+        );
+        assert!(core.execute(Role::Bridge, "local", hook).await.is_err());
+        let mut db = core.pool.acquire().await?;
+        assert!(
+            configure_routine(&mut db, temp.path(), id, "http://127.0.0.1/", "test")
+                .await
+                .is_err()
+        );
+        assert!(
+            configure_routine(
+                &mut db,
+                temp.path(),
+                id,
+                "https://example.org/",
+                "Bearer copied"
+            )
+            .await
+            .is_err()
+        );
+        configure_routine(
+            &mut db,
+            temp.path(),
+            id,
+            "https://example.org/unique",
+            "test-hook-key",
+        )
+        .await?;
+        drop(db);
+        let snap = core
+            .execute(Role::Owner, "local", Command::Snapshot)
+            .await?;
+        assert!(
+            snap["connections"][0]["routine_hook"] == 1
+                || snap["connections"][0]["routine_hook"] == true
+        );
+        assert!(
+            !snap.to_string().contains("test-hook-key") && !snap.to_string().contains("/unique")
+        );
+        core.execute(
+            Role::Owner,
+            "local",
+            Command::Post {
+                to: id.into(),
+                content: "Private test content".into(),
+                task: None,
+            },
+        )
+        .await?;
+        let (sub,data,event):(String,Vec<u8>,String)=sqlx::query_as("SELECT s.id,s.destination,d.id FROM subscriptions s JOIN deliveries d ON s.id=d.subscription").fetch_one(&core.pool).await?;
+        let mut dest = Destination::open(temp.path(), &sub, data)?;
+        let server = Router::new().route(
+            "/",
+            post(|headers: HeaderMap, body: String| async move {
+                assert_eq!(headers["authorization"], "Bearer test-hook-key");
+                assert!(!headers.contains_key("webhook-signature"));
+                let payload: Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(
+                    headers["idempotency-key"],
+                    payload["eventId"].as_str().unwrap()
+                );
+                assert!(!body.contains("Private test content"));
+                "accepted"
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        dest.url = format!("http://{}/", listener.local_addr()?);
+        let task = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+        assert_eq!(
+            dest.post(
+                Client::builder().no_proxy().build()?,
+                &sub,
+                &event,
+                json!({"eventId":event,"name":NAME,"data":{"message_id":1,"kind":"note"}}),
+                None
+            )
+            .await?,
+            200
+        );
+        task.abort();
+        core.execute(Role::Owner, "local", Command::StopEvents { id: id.into() })
+            .await?;
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM deliveries")
+                .fetch_one(&core.pool)
+                .await?,
+            0
+        );
+        Ok(())
+    }
     #[tokio::test]
     async fn durable_scoped_queue_and_retry() -> Result<()> {
         let temp = tempfile::tempdir()?;

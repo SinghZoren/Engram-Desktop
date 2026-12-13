@@ -90,6 +90,7 @@ enum Msg {
     Motion,
     CloseToTray,
     RestoreGateway,
+    SaveInboxHook,
     Compose,
     PickVault,
     MoveVault,
@@ -573,6 +574,15 @@ impl Ui {
                     )
                 }
             }
+            Msg::SaveInboxHook => self.call(
+                Command::InboxHook {
+                    id: self.form.id.clone(),
+                    url: self.form.get("hook_url", cx),
+                    secret: self.form.get("secret", cx),
+                },
+                Reply::Save,
+                cx,
+            ),
             Msg::Run(cmd) => {
                 let r = match cmd {
                     Command::Rotate { ref id, .. } => {

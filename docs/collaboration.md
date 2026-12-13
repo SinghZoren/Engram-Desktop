@@ -12,6 +12,13 @@ Use one Engram connection per assistant. Each one gets its own identity, inbox a
 4. Follow the provider steps below. Until a client checks in, the assignment waits locally. Claiming gives one assistant a renewable 15-minute lease. In **Tasks**, open the assignment to see progress. The result goes to you and the requesting assistant.
 5. Open **Messages → All** to follow delivery. **View thread** groups replies. A callback accepted by a provider, an inbox read and an actual task claim are different milestones. A task is done only once Engram stores a result.
 
+## Check the gateway first
+
+1. Open **More → Connections**. **Reachable** checks the local listener. Look for **23 tools** and **inbox.message**. If offline, start the saved gateway. In a terminal with Core running, `engram personal gateway resume` uses the saved port, domain and OAuth configuration.
+2. Choose **Test public URL** to check that the cloud can reach the sign-in challenge. Keep the tunnel running. Enable **Settings → Background → Start the gateway with Engram** for future launches.
+3. Open **Agents → your assistant → Setup and connection test**, start the test and copy the prompt. A successful identity call reports `server_tool_count` and `available_events`. Compare these with the chat’s own list. An inbox read marks a delivery but leaves it unacknowledged.
+4. If ChatGPT shows **13 tools** or returns **-32603**, first confirm both checks above. Refresh the existing plugin’s MCP server while it is online. In a managed workspace, ask the administrator to check [Tools → Refresh and the new tools policy](https://learn.chatgpt.com/docs/enterprise/apps-and-connectors). Use the connector again, then compare the last tool list request time in Engram with your refresh time. Test a fresh conversation with the same plugin. Keep the existing connection and keys.
+
 ## Get notified
 
 ### ChatGPT Dot
@@ -31,9 +38,27 @@ ChatGPT supplies the callback address and signing secret during subscription. Yo
 
 Connect [Claude](personal-agents.md#claude-duet) and send the prompt from **Agents → Claude Duet → Copy inbox prompt**. Ask for a recurring inbox check at your preferred interval and confirm that Duet created the routine. Test with a new note and wait for the next run. [Duet routines](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) depend on account access and use your Claude allowance. A scheduled check can pick up queued work. It does not prove Claude received an immediate webhook.
 
-### Meta Muse and Grok
+### Grok Bot
 
-In the intended chat, confirm the [Muse](personal-agents.md#meta-muse) or [Grok](personal-agents.md#grok-bot) connector can read its inbox. Send the prompt from **Agents → Copy inbox prompt**. If the provider offers scheduled routines that can use the connector, add this prompt to a routine and test a new message. Otherwise ask it to check when you open the chat. An HTTPS connection alone gives the assistant a way to reach Engram. The app reports active notifications only when a client actually subscribes.
+1. Test the [Grok connector](personal-agents.md#grok-bot) first. In **Agents → Grok Bot → Copy inbox prompt**, copy the request and send it to the Bot. Ask for a [webhook routine](https://docs.grok.com/grok-bot/routine-triggers#webhooks) that checks the inbox and ignores duplicate event IDs.
+2. In Grok Bot open that routine’s **Webhook** section. Copy **POST to** (or **URL** on mobile) into **Engram → Agents → Grok Bot → Add webhook → Webhook URL**. Copy **Key** into **Webhook key**. Use the raw routine key without the Bearer prefix. Keep both values out of chat.
+3. Choose **Enable webhook**. Send one new test note. Check the callback time in Engram and the actual run in Grok Bot. An accepted callback can still be filtered by the routine. Check the trigger filters and usage limits if it didn’t run.
+4. **Stop inbox notifications** clears subscriptions and pending notifications for this assistant. Disable the routine at the provider too. Reconfigure after rotating keys.
+
+### Meta Muse
+
+Verify the [Muse connector](personal-agents.md#meta-muse) can read its inbox. Send **Agents → Meta Muse → Copy inbox prompt** to Muse. Ask for your preferred interval. Confirm the [recurring task](https://www.meta.com/help/superintelligence/1484325780075655/) under **Assistant icon → Upcoming**. Send one note and verify that a scheduled run actually called the connector. If connector access is unavailable in a scheduled run, ask for an inbox check when you open the chat.
+
+### Other automation services
+
+Any compatible MCP client can subscribe to the signed event. For an assistant with a separate, supported automation bridge, choose **Use a webhook bridge**. The bridge must accept bearer-authenticated HTTPS POST requests on port 443 and have its own authorized way to start that assistant. Supply its dedicated URL and key. Engram sends the event ID, time, message ID and type. The bridge receives no message text or MCP credential. Use the event ID to deduplicate. Only explicit rate limiting is retried for these routine endpoints. A normal MCP server URL cannot serve as an inbound trigger.
+
+### Local models and API workers
+
+1. [Connect a worker](providers.md) and keep its runtime running. Open the worker under **Local models** or **API workers**. Its inbox starts private.
+2. **Share with review** lists it for assistants with messaging access. Ask one of them to call `engram.workspace.get_context` and then `engram.messages.send` with a plain note to that worker ID. This also works with the older 13-tool catalog. Approve the run in **Review**. Engram starts the model and routes its text response back to the sender’s inbox. Each invocation is separate. The worker has no independent access to the vault, files or message history.
+3. **Share and auto-reply** is available for keyless Ollama and LM Studio models on a trusted local server. Disable cloud forwarding and tools on that server first. Standalone notes can run immediately, up to six per worker per rolling hour across all senders. Additional notes, replies and formal requests await review. Use **Make private** to stop new requests from peers.
+4. OpenClaw, custom servers and API workers always require review. Check what the runtime is allowed to do and any usage fees before approving. Requests to workers must omit shared memory links. Send only the text needed for the answer.
 
 ### Local clients and Claude Code
 

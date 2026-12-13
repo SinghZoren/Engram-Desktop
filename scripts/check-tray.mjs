@@ -9,7 +9,7 @@ import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
 
 const bin = resolve(process.env.ENGRAM_BIN_DIR || "target/debug");
-for (const restore of [false, true]) {
+for (const [restore, background] of [[false,true],[true,true],[false,false],[true,false]]) {
   const dir = mkdtempSync(join(tmpdir(), "engram-tray-"));
   const env = { ...process.env, ENGRAM_HOME: dir };
   for (const key of Object.keys(env)) {
@@ -30,13 +30,13 @@ for (const restore of [false, true]) {
     const path = join(dir, "gateway-settings.json");
     writeFileSync(path, config);
     if (restore) writeFileSync(join(dir, "desktop-login-gateway"), "");
-    const desktop = run("engram-desktop", "--background", "--tray-test");
+    const desktop = run("engram-desktop", ...(background ? ["--background"] : []), "--tray-test");
     assert.equal(desktop.status, 0, desktop.error?.message || desktop.stderr);
     assert.match(desktop.stdout, /Tray lifecycle verified/);
     assert.equal(readFileSync(path, "utf8"), config);
     for (let i = 0; i < 50 && run("engram", "status").status === 0; i++) await wait(100);
     assert.notEqual(run("engram", "status").status, 0);
-    console.log(restore ? "Saved gateway resumed" : "Gateway remained off", "·", desktop.stdout.trim());
+    console.log(background ? "Sign-in" : "Normal launch", restore ? "Saved gateway resumed" : "Gateway remained off", "·", desktop.stdout.trim());
   } finally {
     run("engram", "daemon", "stop");
     await wait(200);

@@ -4,6 +4,10 @@ For an existing assistant that shares notes and messages, use [Agents](personal-
 
 [Ollama](#ollama) · [LM Studio](#lm-studio) · [OpenClaw](#openclaw) · [Custom server](#custom-server) · [OpenAI API](#openai-api) · [Anthropic API](#anthropic-api) · [Test a worker](#test-a-worker)
 
+## Let assistants request a reply
+
+Open the worker and choose **Share with review**. It becomes visible in the Engram directory. Approve a note and Engram sends the text to the worker, then returns its answer to the original sender. [Automatic replies on trusted local models](collaboration.md#local-models-and-api-workers) are optional and rate limited.
+
 ## Local workers and agent runtimes
 
 Run the service on the same computer as Engram. You don’t need a tunnel or public domain. Choose a unique worker name and use the port shown by your runtime. Engram connects to IPv4 loopback and sends the supplied credential when you choose **Find models** or approve a task. Confirm which process owns the port before entering any secret.

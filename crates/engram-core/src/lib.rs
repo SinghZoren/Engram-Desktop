@@ -85,7 +85,10 @@ fn authorized(role: Role, ws: &str, c: &Command) -> bool {
             !matches!(c, Gateway { .. })
                 && matches!(ws, "local" | "demo")
                 && (ws == "local"
-                    || !matches!(c, Credential { .. } | Startup { .. } | GatewayLogin { .. }))
+                    || !matches!(
+                        c,
+                        Credential { .. } | Startup { .. } | GatewayLogin { .. } | InboxHook { .. }
+                    ))
         }
         Role::Gateway => ws == "local" && matches!(c, Gateway { .. }),
         Role::Bridge => {
@@ -419,7 +422,7 @@ impl Core {
                 );
                 let connections = rows!(
                     db,
-                    "SELECT c.agent,c.platform,c.mode,c.scopes,c.declared,c.expires,c.profile,(SELECT count(*) FROM subscriptions s WHERE s.agent=c.agent AND s.expires>unixepoch('subsec')*1000) AS subscriptions,(SELECT max(last_success) FROM subscriptions s WHERE s.agent=c.agent) AS last_push,(SELECT max(last_failure) FROM subscriptions s WHERE s.agent=c.agent) AS push_failed,c.authenticated,c.active,c.revoked,c.created,(SELECT max(time) FROM audit WHERE origin=c.agent AND action='agent.get_capabilities' AND outcome='allowed') AS checked,(SELECT max(time) FROM audit WHERE origin=c.agent AND action='inbox.list' AND outcome='allowed') AS inspected, (SELECT group_concat(DISTINCT action) FROM audit WHERE origin=c.agent AND outcome='allowed' AND metadata='gateway') AS observed FROM connections c WHERE c.workspace=?",
+                    "SELECT c.agent,c.platform,c.mode,c.scopes,c.declared,c.expires,c.profile,(SELECT count(*) FROM subscriptions s WHERE s.agent=c.agent AND s.expires>unixepoch('subsec')*1000) AS subscriptions, EXISTS(SELECT 1 FROM subscriptions s WHERE s.agent=c.agent AND s.id GLOB 'hook_*') AS routine_hook,(SELECT max(last_success) FROM subscriptions s WHERE s.agent=c.agent) AS last_push,(SELECT max(last_failure) FROM subscriptions s WHERE s.agent=c.agent) AS push_failed,c.authenticated,c.active,c.revoked,c.created,(SELECT max(time) FROM audit WHERE origin=c.agent AND action='agent.get_capabilities' AND outcome='allowed') AS checked,(SELECT max(time) FROM audit WHERE origin=c.agent AND action='inbox.list' AND outcome='allowed') AS inspected, (SELECT max(time) FROM audit WHERE origin=c.agent AND action='tools.list' AND outcome='allowed') AS last_scan, (SELECT group_concat(DISTINCT action) FROM audit WHERE origin=c.agent AND outcome='allowed' AND metadata='gateway') AS observed FROM connections c WHERE c.workspace=?",
                     ws
                 );
                 let activity = rows!(
@@ -460,6 +463,25 @@ impl Core {
                     if enabled { "pickup" } else { "inbox" },
                     &id
                 ))?;
+                json!({"id":id})
+            }
+            WorkerInbox { id, mode } => {
+                ensure!(
+                    ws == "local" && matches!(mode.as_str(), "off" | "review" | "auto"),
+                    "Choose a worker inbox mode"
+                );
+                changed(exec!(
+                    db,
+                    "UPDATE agents SET worker_inbox=? WHERE workspace='local' AND id=? AND (runtime!='' OR provider IN ('openai','anthropic')) AND (? != 'auto' OR (runtime IN ('ollama','lmstudio') AND uses_key=0 AND lower(model) NOT LIKE '%cloud%'))",
+                    &mode,
+                    &id,
+                    &mode
+                ))?;
+                json!({"id":id})
+            }
+            InboxHook { id, url, secret } => {
+                webhooks::configure_routine(db, &engram_protocol::data_dir()?, &id, &url, &secret)
+                    .await?;
                 json!({"id":id})
             }
             StopEvents { id } => {
@@ -633,6 +655,10 @@ impl Core {
             }
             ReplyTo { message, content } => {
                 validate(&content, 4096)?;
+                if ws=="local" && let Some(sender)=sqlx::query_scalar::<_,String>("SELECT sender FROM visible_messages WHERE id=? AND recipient='user' AND workspace='local'").bind(message).fetch_optional(&mut *db).await?
+                    && let Some(mode)=collaboration::worker_mode(db,&sender).await? {
+                    return collaboration::worker_note(db,"user",&sender,&content,"owner",&mode,Some(message)).await;
+                }
                 changed(exec!(db,"INSERT INTO messages(workspace,sender,recipient,task,content,time,kind,reply_to,thread,source)
                   SELECT m.workspace,'user',m.sender,m.task,?,?,'note',m.id,m.conversation_id,'owner'
                   FROM visible_messages m JOIN connections c ON c.agent=m.sender JOIN agents a ON c.agent=a.id WHERE m.id=? AND m.workspace=? AND m.recipient='user' AND c.revoked IS NULL AND a.enabled",content,now(),message,ws))?;
@@ -640,6 +666,18 @@ impl Core {
             }
             Post { to, task, content } => {
                 validate(&content, 4096)?;
+                if ws == "local"
+                    && let Some(mode) = collaboration::worker_mode(db, &to).await?
+                {
+                    ensure!(
+                        owner && task.is_none(),
+                        "Send a standalone worker note from the desktop"
+                    );
+                    return collaboration::worker_note(
+                        db, "user", &to, &content, "owner", &mode, None,
+                    )
+                    .await;
+                }
                 let connection:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM connections WHERE workspace=? AND agent=? AND revoked IS NULL)").bind(ws).bind(&to).fetch_one(&mut *db).await?;
                 if connection {
                     ensure!(owner, "Legacy bridge cannot message personal connections");

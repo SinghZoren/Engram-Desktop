@@ -134,6 +134,8 @@ function client({ id, token }, keyHeader = false) {
     assert.equal(catalog.events[0].name,"inbox.message");
     const { tools } = await rpc("tools/list", {});
     assert.equal(tools.length, 23);
+    assert.equal(tools.find(t => t.name === "engram.events.since").annotations.readOnlyHint, true);
+    assert.notEqual(tools.find(t => t.name === "engram.messages.send").annotations?.readOnlyHint, true);
     assert.equal(
       (
         await call("agent.register", {
@@ -142,7 +144,10 @@ function client({ id, token }, keyHeader = false) {
       ).agent,
       id,
     );
-    assert.equal((await call("agent.get_capabilities")).agent, id);
+    const capabilities = await call("agent.get_capabilities");
+    assert.equal(capabilities.agent, id);
+    assert.equal(capabilities.server_tool_count, 23);
+    assert.deepEqual(capabilities.available_events, ["inbox.message"]);
   }
   return { request, connect, call, rpc };
 }
@@ -162,6 +167,8 @@ try {
   }
   assert.equal(save("").saved.public_url, "");
   assert.equal(manage("start").health.service, "engram-gateway");
+  assert.equal(manage("detect").health.tool_count, 23);
+  assert.deepEqual(manage("detect").health.events, ["inbox.message"]);
   assert.deepEqual(save(preferences.public_url).saved, preferences);
   assert.equal(manage("status").health.endpoint, base + "/mcp");
   assert.equal(manage("status").managed, true);
@@ -201,6 +208,9 @@ try {
   assert.deepEqual(restored.saved, preferences);
   assert.equal(restored.health, null);
   assert.equal(restored.managed, false);
+  assert.equal(manage("resume").health.endpoint, "https://agents.example.org/mcp");
+  assert.equal(manage("resume").managed, true);
+  assert.equal(manage("stop").managed, false);
   console.log("Gateway settings survived Core restart without starting a listener.");
   gateway = run("engram-gateway");
   await ready(async () => (await fetch(base + "/health")).ok);

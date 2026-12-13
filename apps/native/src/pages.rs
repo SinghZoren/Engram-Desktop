@@ -1145,13 +1145,13 @@ impl Ui {
                     }),
                     cx,
                 ));
-                if enabled && let Some(state) = resident {
-                    group = group.child(self.background_option(
-                        "Start the gateway at sign-in",
-                        "Use your saved address and port. Cloud assistants can connect when your tunnel is running.",
+            }
+            if let Some(state) = resident {
+                group = group.child(self.background_option(
+                        "Start the gateway with Engram",
+                        "Restore your saved port and address whenever Engram starts, including at sign-in. Keep the tunnel running separately.",
                         state.restore, Msg::RestoreGateway,cx
                     ));
-                }
             }
             if resident.is_some() || self.startup.is_some() {
                 view = view.child(section("Background", k)).child(group);

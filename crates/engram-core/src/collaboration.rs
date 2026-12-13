@@ -103,7 +103,80 @@ pub async fn directory(db: &mut Db) -> Result<Vec<Value>> {
         }
         p["accepts_requests"] = json!(p["capabilities"] == "pickup");
     }
+    let workers = rows!(
+        db,
+        "SELECT a.id,a.name,a.worker_inbox,CASE WHEN a.runtime='' THEN a.provider ELSE a.runtime END AS platform, (SELECT max(t.updated) FROM tasks t WHERE t.agent=a.id) AS last_activity FROM agents a WHERE a.workspace='local' AND a.enabled AND a.worker_inbox!='off' ORDER BY a.name"
+    );
+    for mut w in workers {
+        w["mode"] = json!("worker");
+        w["accepts_requests"] = json!(true);
+        w["capabilities"] = json!(
+            "Text notes and reviewed tasks only. No access to vault, files or other inboxes."
+        );
+        peers.push(w)
+    }
     Ok(peers)
+}
+
+pub async fn worker_mode(db: &mut Db, id: &str) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar("SELECT worker_inbox FROM agents WHERE id=? AND workspace='local' AND enabled AND (runtime!='' OR provider IN ('openai','anthropic'))")
+        .bind(id).fetch_optional(&mut *db).await?)
+}
+
+// Each plain note to an invoked model becomes a durable, single-owner job.
+// The surrounding gateway transaction stores its idempotency receipt with this job.
+pub async fn worker_note(
+    db: &mut Db,
+    sender: &str,
+    to: &str,
+    body: &str,
+    source: &str,
+    mode: &str,
+    reply: Option<i64>,
+) -> Result<Value> {
+    ensure!(sender == "user" || mode != "off", "Worker inbox is private");
+    let root = if let Some(id) = reply {
+        Some(sqlx::query_scalar::<_,i64>("SELECT conversation_id FROM visible_messages WHERE id=? AND sender=? AND recipient=? AND failed IS NULL")
+            .bind(id).bind(to).bind(sender).fetch_optional(&mut *db).await?.context("Reply must stay between the same participants")?)
+    } else {
+        None
+    };
+    let task = engine::NewTask {
+        title: "Reply to inbox note".into(),
+        description: body.into(),
+        agent: to.into(),
+        priority: 2,
+        then: None,
+        after: None,
+        approval: true,
+        key: uid(),
+        automation: None,
+    }
+    .insert(db, "local", sender)
+    .await?;
+    let number:i64=sqlx::query_scalar("INSERT INTO messages(workspace,sender,recipient,kind,content,time,source,reply_to,thread,task) VALUES('local',?,?,'assignment',?,?,?,?,?,?) RETURNING id")
+        .bind(sender).bind(to).bind(body).bind(now()).bind(source).bind(reply).bind(root).bind(&task).fetch_one(&mut *db).await?;
+    // Only a plain note on an explicitly trusted, keyless local runtime is eligible.
+    // Replies and formal requests still go to the owner. The cap is shared across senders.
+    let auto=mode=="auto" && reply.is_none() && sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND enabled AND worker_inbox='auto' AND runtime IN ('ollama','lmstudio') AND uses_key=0 AND lower(model) NOT LIKE '%cloud%') AND (SELECT count(*) FROM tasks WHERE agent=? AND created>=? AND json_extract(brief_data,'$.automatic')=1)<6")
+        .bind(to).bind(to).bind(now()-3600000).fetch_one(&mut *db).await?;
+    if auto {
+        changed(exec!(
+            db,
+            "UPDATE approvals SET status='approved',decided=?,risk='Automatic reply enabled by owner' WHERE action='run' AND resource=? AND status='pending'",
+            now(),
+            &task
+        ))?;
+        changed(exec!(
+            db,
+            "UPDATE tasks SET status='queued',detail='Local inbox rule',brief_data=json_object('automatic',1),updated=? WHERE id=? AND status='waiting_for_approval'",
+            now(),
+            &task
+        ))?;
+    }
+    Ok(
+        json!({"id":number,"conversation_id":root.unwrap_or(number),"task":task,"queued":auto,"receipt":if auto {"queued"} else {"waiting_for_approval"}}),
+    )
 }
 pub async fn messages(db: &mut Db, id: &str, a: &Value, unread: bool) -> Result<Value> {
     let before = a["before"].as_i64().unwrap_or(i64::MAX);
@@ -121,6 +194,18 @@ pub async fn messages(db: &mut Db, id: &str, a: &Value, unread: bool) -> Result<
         AND id<? AND (? IS NULL OR conversation_id=?) ORDER BY id DESC LIMIT 50",
         id,unread||direction!="sent",id,!unread&&direction!="received",unread,before,thread,thread);
     for m in &mut records {
+        if m["kind"] == "assignment"
+            && m["sender"] == id
+            && m["receipt"] == "waiting_for_pickup"
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=? AND status='waiting_for_approval')",
+            )
+            .bind(m["task"].as_str())
+            .fetch_one(&mut *db)
+            .await?
+        {
+            m["receipt"] = json!("waiting_for_approval");
+        }
         if m["recipient"] == id && m["delivered"].is_null() {
             let time = now();
             exec!(
@@ -141,6 +226,13 @@ pub async fn post(db: &mut Db, id: &str, scopes: &str, a: &Value) -> Result<Valu
     let to = field(a, "to", 64)?;
     let body = field(a, "content", 4096)?;
     let source = optional(a, "source", 512)?.unwrap_or("unspecified");
+    if let Some(mode) = worker_mode(db, to).await? {
+        ensure!(
+            a["task"].is_null() && a["memory_id"].is_null(),
+            "Workers accept plain notes only"
+        );
+        return worker_note(db, id, to, body, source, &mode, a["reply_to"].as_i64()).await;
+    }
     if to != "user" {
         peer(db, id, to, "inbox").await?;
     }
@@ -184,8 +276,16 @@ pub async fn post(db: &mut Db, id: &str, scopes: &str, a: &Value) -> Result<Valu
 }
 pub async fn request(db: &mut Db, id: &str, scopes: &str, a: &Value) -> Result<Value> {
     let to = field(a, "to", 64)?;
-    peer(db, id, to, "work").await?;
+    let worker = worker_mode(db, to).await?;
     let memories = strings(a, "context_refs", 10, 64)?;
+    if let Some(mode) = &worker {
+        ensure!(
+            mode != "off" && memories.is_empty(),
+            "Choose a shared worker and omit vault references"
+        );
+    } else {
+        peer(db, id, to, "work").await?;
+    }
     for reference in &memories {
         ensure!(has(scopes, "search"), "Search permission required");
         peer(db, id, to, "search").await?;
@@ -200,9 +300,23 @@ pub async fn request(db: &mut Db, id: &str, scopes: &str, a: &Value) -> Result<V
     let criteria = strings(a, "acceptance_criteria", 12, 400)?;
     let data = json!({"deadline":deadline,"acceptance_criteria":criteria,"context_refs":memories,
         "constraints":optional(a,"constraints",1024)?,"output_format":optional(a,"output_format",256)?,"source":optional(a,"source",512)?.unwrap_or("unspecified")});
+    let title = field(a, "title", 180)?;
+    let mut description = field(a, "brief", 8192)?.to_owned();
+    if worker.is_some() {
+        for (key, label) in [
+            ("constraints", "Constraints"),
+            ("output_format", "Output format"),
+            ("acceptance_criteria", "Acceptance criteria"),
+            ("deadline", "Deadline (Unix ms)"),
+        ] {
+            if !data[key].is_null() && data[key] != json!([]) {
+                description.push_str(&format!("\n{label}: {}", data[key]));
+            }
+        }
+    }
     let job = engine::NewTask {
-        title: field(a, "title", 180)?.into(),
-        description: field(a, "brief", 8192)?.into(),
+        title: title.into(),
+        description,
         agent: to.into(),
         priority: a["priority"].as_i64().unwrap_or(2).try_into()?,
         then: None,
@@ -212,6 +326,18 @@ pub async fn request(db: &mut Db, id: &str, scopes: &str, a: &Value) -> Result<V
         automation: None,
     };
     let task = job.insert(db, "local", id).await?;
+    if worker.is_some() {
+        exec!(
+            db,
+            "INSERT INTO messages(workspace,sender,recipient,kind,content,time,source,task) VALUES('local',?,?,'assignment',?,?,?,?)",
+            id,
+            to,
+            title,
+            now(),
+            data["source"].as_str(),
+            &task
+        );
+    }
     exec!(
         db,
         "UPDATE tasks SET brief_data=? WHERE id=?",
