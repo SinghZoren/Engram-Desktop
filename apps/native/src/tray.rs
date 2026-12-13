@@ -33,13 +33,22 @@ impl Resident {
 impl Global for Resident {}
 
 fn build(tx: Sender<Action>, dir: &Path) -> Result<Resident> {
+    // AppKit tints the alpha mask of this 2x menu bar template.
+    #[cfg(target_os = "macos")]
+    let mark = image::load_from_memory_with_format(
+        include_bytes!("../icons/MenuBarTemplate.png"),
+        image::ImageFormat::Png,
+    )?
+    .into_rgba8();
+    #[cfg(not(target_os = "macos"))]
     let mark = image::load_from_memory_with_format(
         include_bytes!("../icons/icon.ico"),
         image::ImageFormat::Ico,
     )?
     .resize_exact(32, 32, image::imageops::FilterType::Lanczos3)
     .into_rgba8();
-    let icon = Icon::from_rgba(mark.into_raw(), 32, 32)?;
+    let (width, height) = mark.dimensions();
+    let icon = Icon::from_rgba(mark.into_raw(), width, height)?;
     let menu = Menu::new();
     let open = MenuItem::with_id("open", "Open Engram", true, None);
     let connections = MenuItem::with_id("connections", "Connections", true, None);
@@ -138,10 +147,82 @@ fn testing() -> bool {
     cfg!(feature = "visual-tests") && std::env::args_os().any(|s| s == "--tray-test")
 }
 
+#[cfg(target_os = "linux")]
+const APP_ID: &str = "org.engram.Engram";
+
+// Wayland resolves the dock icon through a matching desktop entry. Limit
+// this to packaged builds and never replace a distro or user-owned launcher.
+#[cfg(target_os = "linux")]
+fn wayland_icon() -> Result<()> {
+    use std::{env, io::Write};
+    if env::var_os("WAYLAND_DISPLAY").is_none() || env::var_os("ENGRAM_HOME").is_some() {
+        return Ok(());
+    }
+    let exe = env::current_exe()?;
+    let icon = exe.with_file_name("engram.png");
+    if !icon.is_file() {
+        return Ok(());
+    }
+    let Some(data) = env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| env::home_dir().map(|home| home.join(".local/share")))
+    else {
+        return Ok(());
+    };
+    let (Some(exe), Some(icon)) = (exe.to_str(), icon.to_str()) else {
+        return Ok(());
+    };
+    if exe.chars().any(char::is_control) || exe.contains('=') {
+        return Ok(());
+    }
+    // Desktop Entry string escapes are processed before Exec quoting.
+    let mut exe = exe.replace('\\', r"\\\\").replace('%', "%%");
+    for ch in ['"', '$', '`'] {
+        exe = exe.replace(ch, &format!(r"\\{ch}"));
+    }
+    let icon = icon.replace('\\', r"\\");
+    let dir = data.join("applications");
+    let file = dir.join(format!("{APP_ID}.desktop"));
+    let marker = "# Managed by Engram Desktop\n";
+    let entry = format!(
+        "{marker}[Desktop Entry]\nType=Application\nName=Engram\nExec=\"{exe}\"\nIcon={icon}\nStartupWMClass={APP_ID}\n"
+    );
+    if file.is_symlink() {
+        return Ok(());
+    }
+    if file.exists() {
+        let old = fs::read_to_string(&file)?;
+        if !old.starts_with(marker) || old == entry {
+            return Ok(());
+        }
+    }
+    fs::create_dir_all(&dir)?;
+    let temp = dir.join(format!(".{APP_ID}-{}", Uuid::new_v4()));
+    let mut output = fs::File::create_new(&temp)?;
+    let result = output
+        .write_all(entry.as_bytes())
+        .and_then(|_| fs::rename(&temp, file));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result?;
+    Ok(())
+}
+
 fn window(runtime: Handle, cx: &mut App) -> Task<Result<WindowHandle<Ui>>> {
     let bounds = Bounds::centered(None, size(px(1290.), px(836.)), cx);
     cx.open_window(
         WindowOptions {
+            #[cfg(target_os = "linux")]
+            app_id: Some(APP_ID.into()),
+            #[cfg(target_os = "linux")]
+            icon: image::load_from_memory_with_format(
+                include_bytes!("../icons/icon.ico"),
+                image::ImageFormat::Ico,
+            )
+            .ok()
+            .map(|icon| std::sync::Arc::new(icon.thumbnail(128, 128).into_rgba8())),
             show: !testing(),
             focus: !testing(),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -185,6 +266,10 @@ pub fn run(runtime: Handle) {
         }
     };
     let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
+    #[cfg(target_os = "linux")]
+    if let Err(error) = wayland_icon() {
+        eprintln!("Could not register Engram's Wayland icon: {error}");
+    }
     let reopen = tx.clone();
     app.on_reopen(move |_| {
         let _ = reopen.try_send(Action::Open);
@@ -300,4 +385,30 @@ pub fn run(runtime: Handle) {
         })
         .detach();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn icon_masks_have_three_separate_layers() {
+        for bytes in [
+            include_bytes!("../icons/MenuBarTemplate.png").as_slice(),
+            include_bytes!("../icons/icon.png").as_slice(),
+            include_bytes!("../icons/icon.ico").as_slice(),
+        ] {
+            let icon = image::load_from_memory(bytes).unwrap().into_rgba8();
+            assert_eq!(icon.width(), icon.height());
+            let mut opaque = false;
+            let mut layers = 0;
+            for y in 0..icon.height() {
+                assert_eq!(icon.get_pixel(0, y)[3], 0);
+                let filled = icon.get_pixel(icon.width() / 2, y)[3] > 127;
+                if filled && !opaque {
+                    layers += 1;
+                }
+                opaque = filled;
+            }
+            assert_eq!(layers, 3);
+        }
+    }
 }
