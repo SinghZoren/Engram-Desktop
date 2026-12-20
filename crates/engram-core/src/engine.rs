@@ -145,6 +145,9 @@ async fn request_run(db: &mut Db, ws: &str, id: &str) -> Result<()> {
     .await
 }
 pub async fn cancel(db: &mut Db, ws: &str, id: &str, owner: bool) -> Result<()> {
+    if owner && ws == "local" && runner::cancel_queued(db, id).await? {
+        return Ok(());
+    }
     changed(exec!(
         db,
         "UPDATE tasks SET status='cancelled',updated=?,finished=?,detail='Cancelled' WHERE id=? AND workspace=? AND (? OR origin='mcp') AND (status IN ('queued','blocked','waiting_for_approval') OR (status='running' AND (agent IN (SELECT id FROM agents WHERE provider='mock') OR agent IN (SELECT agent FROM connections))))",
@@ -223,8 +226,25 @@ impl Core {
         }
         let mut batch = vec![];
         while jobs.len() + batch.len() < 3 {
-            let next=sqlx::query_as::<_,Job>("SELECT t.*,a.provider,a.runtime,a.port,a.uses_key,a.model,p.report AS previous FROM tasks t JOIN agents a ON a.id=t.agent LEFT JOIN tasks p ON p.id=t.parent WHERE t.status='queued' AND a.enabled=1 AND a.id NOT IN (SELECT agent FROM connections) AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.agent=t.agent AND r.status='running') ORDER BY t.priority DESC,t.created,t.rowid LIMIT 1").fetch_optional(&mut *tx).await?;
+            let next=sqlx::query_as::<_,Job>(
+                "SELECT t.*, CASE WHEN a.capabilities='runner' THEN 'runner' ELSE a.provider END AS provider,
+                    a.runtime,a.port,a.uses_key,a.model,p.report AS previous
+                 FROM tasks t JOIN agents a ON a.id=t.agent LEFT JOIN tasks p ON p.id=t.parent
+                 WHERE t.status='queued' AND a.enabled=1 AND a.id NOT IN (SELECT agent FROM connections)
+                   AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.agent=t.agent AND r.status='running')
+                 ORDER BY t.priority DESC,t.created,t.rowid LIMIT 1").fetch_optional(&mut *tx).await?;
             let Some(mut job) = next else { break };
+            if job.provider == "runner" {
+                let Some(binding) = self
+                    .runner
+                    .claim(&mut tx, &job.id, self.pool.clone())
+                    .await?
+                else {
+                    self.notify();
+                    continue;
+                };
+                job.execution = Some(binding);
+            }
             changed(exec!(
                 tx,
                 "UPDATE tasks SET status='running',progress=10,started=?,updated=?,attempts=attempts+1,detail='Worker started' WHERE id=? AND status='queued'",
@@ -246,6 +266,9 @@ impl Core {
         Ok(delay)
     }
     async fn run_job(&self, job: Job) -> Result<()> {
+        if job.provider == "runner" {
+            return self.run_approved(job).await;
+        }
         let delay = if cfg!(test) { 10 } else { 900 };
         if job.provider == "mock" {
             for (p, detail) in [(35, "Reading task context"), (70, "Preparing result")] {

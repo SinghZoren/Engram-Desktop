@@ -15,14 +15,26 @@ impl Ui {
     pub(super) fn topbar(&self, width: f32, cx: &Context<Self>) -> Div {
         let k = self.ink;
         let demo = self.workspace == "demo";
-        let compact = width < 1070.;
+        let group_tab = !demo && width >= 850.;
+        let compact = width < if group_tab { 1160. } else { 1070. };
+        let unread = || {
+            div()
+                .size(px(7.))
+                .ml(px(6.))
+                .rounded_full()
+                .bg(rgb(k.accent))
+        };
         let mut tabs = row().gap(px(if compact { 2. } else { 8. }));
         for (page, title) in [
             (Page::Hub, "Hub"),
             (Page::Memory, "Vault"),
             (Page::Inbox, "Messages"),
+            (Page::Group, "Group chat"),
             (Page::Agents, "Agents"),
         ] {
+            if page == Page::Group && !group_tab {
+                continue;
+            }
             let current = self.page == page;
             tabs = tabs.child(
                 self.hit(format!("nav-{title}"), Msg::Go(page), cx)
@@ -30,13 +42,17 @@ impl Ui {
                     .px(px(if compact { 9. } else { 15. }))
                     .rounded_full()
                     .when(current, |d| d.bg(rgb(k.active)))
-                    .child(strong(title, if current { k.text } else { k.muted }, 14.)),
+                    .child(strong(title, if current { k.text } else { k.muted }, 14.))
+                    .when(page == Page::Group && self.chat.unread, |d| {
+                        d.child(unread())
+                    }),
             );
         }
-        let secondary = !matches!(
-            self.page,
-            Page::Hub | Page::Agents | Page::Inbox | Page::Memory
-        );
+        let secondary = !(group_tab && self.page == Page::Group)
+            && !matches!(
+                self.page,
+                Page::Hub | Page::Agents | Page::Inbox | Page::Memory
+            );
         tabs = tabs.child(
             self.hit("more", open(Sheet::Menu, ""), cx)
                 .gap(px(6.))
@@ -53,12 +69,17 @@ impl Ui {
                     if secondary { k.text } else { k.muted },
                     14.,
                 ))
-                .child(icon("chevron-down", 13., k.muted)),
+                .child(icon("chevron-down", 13., k.muted))
+                .when(!group_tab && self.chat.unread, |d| d.child(unread())),
         );
         let pending = list(&self.data, "approvals")
             .iter()
             .filter(|a| a["status"] == "pending")
-            .count();
+            .count()
+            + list(&self.data["group"], "requests")
+                .iter()
+                .filter(|s| matches!(string(s, "outcome"), "requested" | "prepared"))
+                .count();
         let mut actions = row()
             .gap(px(7.))
             .flex_1()
@@ -81,6 +102,7 @@ impl Ui {
         let (title, action) = match self.page {
             Page::Tasks => ("New task", open(Sheet::NewTask, "")),
             Page::Inbox => ("Message", open(Sheet::Post, "")),
+            Page::Group => ("Propose", open(Sheet::Group(GroupForm::Idea), "")),
             _ => ("New entry", open(Sheet::Note, "")),
         };
         {
@@ -132,6 +154,9 @@ impl Ui {
             .border_color(rgb(k.rule))
             .shadow_lg();
         for (page, title, glyph) in PAGES {
+            if page == Page::Group && self.workspace != "local" {
+                continue;
+            }
             if matches!(page, Page::Hub | Page::Agents | Page::Inbox | Page::Memory) {
                 continue;
             }

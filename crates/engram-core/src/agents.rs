@@ -61,6 +61,8 @@ pub async fn store(provider: String, secret: String) -> Result<()> {
 }
 #[derive(sqlx::FromRow)]
 pub struct Job {
+    #[sqlx(skip)]
+    pub execution: Option<runner::Execution>,
     pub id: String,
     pub workspace: String,
     pub title: String,
@@ -82,6 +84,7 @@ struct Mock;
 struct Api;
 pub fn adapter(provider: &str) -> Result<Box<dyn Adapter>> {
     match provider {
+        "runner" => Ok(Box::new(runner::Runner)),
         "local" => Ok(Box::new(local::Loopback)),
         "mock" => Ok(Box::new(Mock)),
         "openai" | "anthropic" => Ok(Box::new(Api)),
@@ -205,6 +208,7 @@ mod tests {
         tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
         for p in ["openai", "anthropic"] {
             let j = Job {
+                execution: None,
                 id: uid(),
                 workspace: "local".into(),
                 title: "test".into(),

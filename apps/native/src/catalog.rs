@@ -6,6 +6,7 @@ pub enum Page {
     Agents,
     Tasks,
     Inbox,
+    Group,
     Approvals,
     Memory,
     Rules,
@@ -14,10 +15,11 @@ pub enum Page {
     Settings,
 }
 use Page::*;
-pub const PAGES: [(Page, &str, &str); 10] = [
+pub const PAGES: [(Page, &str, &str); 11] = [
     (Hub, "Hub", "activity"),
     (Memory, "Vault", "notebook-text"),
     (Inbox, "Messages", "messages-square"),
+    (Group, "Group chat", "messages-square"),
     (Agents, "Agents", "users"),
     (Tasks, "Tasks", "list-checks"),
     (Approvals, "Approvals", "shield-check"),
@@ -108,7 +110,10 @@ pub const RUNTIMES: [(&str, &str, u16); 4] = [
 pub const GRANTS: [(&str, &str); 5] = [
     ("inbox", "Read and acknowledge this inbox"),
     ("work", "Claim tasks and submit results"),
-    ("messages", "Send notes, files and requests"),
+    (
+        "messages",
+        "Messages, files, group chat, shared notes and voting",
+    ),
     ("search", "Search the shared vault"),
     ("propose", "Propose vault changes for review"),
 ];
@@ -295,7 +300,17 @@ pub fn grant_status(c: &Value, scope: &str) -> &'static str {
         "work" => matches!(op, "tasks.claim" | "tasks.update" | "tasks.submit_result"),
         "messages" => matches!(
             op,
-            "messages.send" | "artifacts.put" | "tasks.request" | "decisions.request"
+            "messages.send"
+                | "artifacts.put"
+                | "tasks.request"
+                | "decisions.request"
+                | "gc.read"
+                | "gc.post"
+                | "proposals.create"
+                | "votes.cast"
+                | "plans.submit"
+                | "notes.write"
+                | "jobs.status"
         ),
         "search" => op == "memory.search",
         "propose" => op == "memory.propose",

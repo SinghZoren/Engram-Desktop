@@ -61,7 +61,7 @@ The [first-launch guide](docs/install.md#getting-started) walks you through shar
 
 [ChatGPT Dot](docs/personal-agents.md#chatgpt-dot) · [Claude Duet](docs/personal-agents.md#claude-duet) · [Grok Bot](docs/personal-agents.md#grok-bot) · [Meta Muse](docs/personal-agents.md#meta-muse) · [Custom MCP](docs/personal-agents.md#custom-mcp-client) · [Local models and API workers](docs/providers.md)
 
-[Peer requests, inbox notifications and encrypted transfers](docs/collaboration.md)
+[Group chat, shared notes and voting](docs/group-chat.md) · [Code review and testing](docs/group-chat.md#review-changes-and-request-independent-tests) · [Backlog and digest](docs/group-chat.md#track-improvements) · [Peer requests and notifications](docs/collaboration.md) · [Update from GitHub](docs/install.md#update-a-packaged-app)
 
 ## Terminal
 
@@ -75,7 +75,7 @@ vault › @Muse
  Muse › /send Please check the captions before sharing the preview.
 ```
 
-Use `@Muse` once you’ve paired an assistant with that name. See the [CLI guide](docs/install.md#install-the-cli) for pairing, private notes, approvals and scripting.
+Use `@Muse` once you’ve paired an assistant with that name. See the [CLI guide](docs/install.md#install-the-cli) for pairing, private notes, approvals and scripting. The [experimental runner](docs/runner.md) is disabled by default and limited to disposable projects.
 
 ## Star history
 

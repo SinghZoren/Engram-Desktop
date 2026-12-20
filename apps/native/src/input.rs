@@ -22,12 +22,14 @@ actions!(
         Copy,
         LineUp,
         LineDown,
+        Enter,
         NewLine,
     ]
 );
 
 pub struct TextInput {
     multiline: bool,
+    compact: bool,
     secret: bool,
     focus_handle: FocusHandle,
     pub content: SharedString,
@@ -455,6 +457,7 @@ impl TextInput {
             content: value.to_owned().into(),
             placeholder: hint.to_owned().into(),
             multiline,
+            compact: false,
             secret,
             selected_range: value.len()..value.len(),
             selection_reversed: false,
@@ -462,6 +465,22 @@ impl TextInput {
             lines: vec![],
             is_selecting: false,
         }
+    }
+    pub fn composer(cx: &mut Context<Self>) -> Self {
+        let mut input = Self::new("", "Message everyone…", false, true, cx);
+        input.compact = true;
+        input
+    }
+    pub fn composing(&self) -> bool {
+        self.marked_range.is_some()
+    }
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.content = "".into();
+        self.selected_range = 0..0;
+        self.marked_range = None;
+        self.selection_reversed = false;
+        self.lines.clear();
+        cx.notify();
     }
     fn vertical(&mut self, dy: f32, window: &mut Window, cx: &mut Context<Self>) {
         let off = self.cursor_offset();
@@ -670,6 +689,15 @@ impl Render for TextInput {
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete))
+            .on_action(cx.listener(|this, _: &Enter, w, cx| {
+                // GPUI resolves bindings before the window's key-down handler.
+                // Leave plain Enter to the group composer when it has focus.
+                if this.multiline && !this.compact {
+                    this.replace_text_in_range(None, "\n", w, cx)
+                } else {
+                    cx.propagate()
+                }
+            }))
             .on_action(cx.listener(Self::left))
             .on_action(cx.listener(Self::right))
             .on_action(cx.listener(Self::select_left))
@@ -685,7 +713,18 @@ impl Render for TextInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .h(px(if self.multiline { 100. } else { 20. }))
+            .h(px(if self.compact {
+                let lines = self
+                    .content
+                    .split('\n')
+                    .map(|s| s.chars().count().max(1).div_ceil(65))
+                    .sum::<usize>();
+                20. * lines.clamp(1, 4) as f32
+            } else if self.multiline {
+                100.
+            } else {
+                20.
+            }))
             .text_size(px(14.))
             .line_height(px(20.))
             .child(TextElement { input: cx.entity() })
@@ -706,7 +745,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("shift-right", SelectRight, Some("TextInput")),
         KeyBinding::new("up", LineUp, Some("TextInput")),
         KeyBinding::new("down", LineDown, Some("TextInput")),
-        KeyBinding::new("enter", NewLine, Some("TextInput")),
+        KeyBinding::new("enter", Enter, Some("TextInput")),
+        KeyBinding::new("shift-enter", NewLine, Some("TextInput")),
         KeyBinding::new("ctrl-a", SelectAll, Some("TextInput")),
         KeyBinding::new("ctrl-v", Paste, Some("TextInput")),
         KeyBinding::new("ctrl-c", Copy, Some("TextInput")),

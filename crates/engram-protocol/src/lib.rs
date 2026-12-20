@@ -20,6 +20,16 @@ const RESPONSE_LIMIT: usize = 16 * 1024 * 1024;
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
+    Coding {
+        action: CodingAction,
+    },
+    Room {
+        operation: String,
+        body: String,
+    },
+    Runner {
+        action: RunnerAction,
+    },
     Status,
     Pair {
         name: String,
@@ -31,6 +41,10 @@ pub enum Command {
         client: String,
     },
     Pickup {
+        id: String,
+        enabled: bool,
+    },
+    Messaging {
         id: String,
         enabled: bool,
     },
@@ -207,6 +221,75 @@ pub enum Command {
     Context,
     Shutdown,
 }
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CodingAction {
+    ReadReport {
+        proposal: String,
+    },
+    Inspect {
+        proposal: String,
+        file: Option<String>,
+    },
+    Checkpoint {
+        proposal: String,
+        expected: String,
+        label: String,
+    },
+    Restore {
+        proposal: String,
+        expected: String,
+        point: String,
+    },
+    Verdict {
+        proposal: String,
+        verdict: String,
+        summary: String,
+    },
+    Prepare {
+        proposal: String,
+        repository: String,
+    },
+    Open {
+        proposal: String,
+        digest: String,
+    },
+    Decline {
+        proposal: String,
+    },
+    Close {
+        proposal: String,
+        summary: String,
+    },
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RunnerAction {
+    PreparePlan {
+        plan_hash: String,
+    },
+    Enable {
+        executable: Option<String>,
+        sha256: Option<String>,
+    },
+    Prepare {
+        prompt: String,
+    },
+    Approve {
+        task: String,
+        base_sha: String,
+        spec_hash: String,
+    },
+    Status {
+        task: Option<String>,
+    },
+    Receipt {
+        task: String,
+    },
+    StopAll,
+}
 #[derive(Serialize, Deserialize)]
 pub struct Request {
     pub version: u8,
@@ -378,7 +461,9 @@ pub async fn respond(
     send(io, &bytes).await
 }
 pub async fn call(dir: &Path, role: Role, workspace: &str, command: Command) -> Result<Value> {
-    let limit = if matches!(command, Command::Watch { .. } | Command::Backup { .. }) {
+    let limit = if matches!(command, Command::Coding { .. }) {
+        300
+    } else if matches!(command, Command::Watch { .. } | Command::Backup { .. }) {
         40
     } else {
         12

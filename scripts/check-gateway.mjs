@@ -108,7 +108,7 @@ function client({ id, token }, keyHeader = false) {
   }
   async function call(op, args = {}, deny = false) {
     const result = await rpc("tools/call", {
-      name: "engram." + op,
+      name: op.startsWith("engram_") ? op : "engram." + op,
       arguments: args,
     });
     assert.equal(
@@ -133,7 +133,9 @@ function client({ id, token }, keyHeader = false) {
     const catalog=await rpc("events/list",{});
     assert.equal(catalog.events[0].name,"inbox.message");
     const { tools } = await rpc("tools/list", {});
-    assert.equal(tools.length, 23);
+    assert.equal(tools.length, 34);
+    for (const tool of ["gc_post","gc_read","notes_write","proposals_create","votes_cast","plans_submit","jobs_status","sessions_request","backlog_list","backlog_write","digest_read"])
+      assert(tools.some(t => t.name === "engram_" + tool));
     assert.equal(tools.find(t => t.name === "engram.events.since").annotations.readOnlyHint, true);
     assert.notEqual(tools.find(t => t.name === "engram.messages.send").annotations?.readOnlyHint, true);
     assert.equal(
@@ -146,7 +148,7 @@ function client({ id, token }, keyHeader = false) {
     );
     const capabilities = await call("agent.get_capabilities");
     assert.equal(capabilities.agent, id);
-    assert.equal(capabilities.server_tool_count, 23);
+    assert.equal(capabilities.server_tool_count, 34);
     assert.deepEqual(capabilities.available_events, ["inbox.message"]);
   }
   return { request, connect, call, rpc };
@@ -167,7 +169,7 @@ try {
   }
   assert.equal(save("").saved.public_url, "");
   assert.equal(manage("start").health.service, "engram-gateway");
-  assert.equal(manage("detect").health.tool_count, 23);
+  assert.equal(manage("detect").health.tool_count, 34);
   assert.deepEqual(manage("detect").health.events, ["inbox.message"]);
   assert.deepEqual(save(preferences.public_url).saved, preferences);
   assert.equal(manage("status").health.endpoint, base + "/mcp");
@@ -280,7 +282,7 @@ try {
     true,
   );
   console.log(
-    "Two MCP clients authenticated. All 23 tools discovered. Scope escalation rejected.",
+    "Two MCP clients authenticated. All 34 tools discovered. Scope escalation rejected.",
   );
   cli("memory", "add", "Launch window is October. Send the preview to the design team first.");
   cli("memory", "add", "Private launch notes", "--private");
@@ -414,15 +416,87 @@ try {
   assert(transcript.includes(ownerNote));
   assert.equal((await second.call("inbox.list"))[0].content, ownerNote);
   assert(!(await first.call("inbox.list")).some((item) => item.content === ownerNote));
-  if (renderTest) {
+  let linked;
+  {
+    const reviewers = [];
     for (const [name, platform] of [["ChatGPT", "dots"], ["Grok", "grok"]]) {
       const assistant = client(pair(name, platform, "inbox,search,messages,propose"));
       await assistant.connect();
       await assistant.call("memory.search", { query: "preview" });
+      reviewers.push(assistant);
     }
+    await second.call("engram_gc_read", {}, true);
+    const shared = {project:"Preview",origin:"internal"};
+    const msg = { ...shared, body:"Which screenshots still need captions?", key:"room-post" };
+    const posted = await first.call("engram_gc_post",msg);
+    assert.deepEqual(await first.call("engram_gc_post",msg),posted);
+    await reviewers[0].call("engram_gc_post",{...shared,reply_to:posted.seq,body:"Only the settings screen. The other five are ready.",key:"reply"});
+    const note = await reviewers[1].call("engram_notes_write",{...shared,body:"Review the captions on the settings screen.",key:"new-note"});
+    const edit = {id:note.id,version:1,body:"Five of six screenshots are ready. Check the settings caption before publishing.",origin:"internal",key:"edit-note"};
+    await first.call("engram_notes_write",edit);
+    await reviewers[0].call("engram_notes_write",edit,true);
+    const idea = await first.call("engram_proposals_create",{...shared,title:"Include a short setup checklist",body:"Put the three setup steps below the first screenshot.",key:"idea"});
+    const ballot = {proposal:idea.id,revision:0,choice:"yes",key:"vote-idea"};
+    await first.call("engram_votes_cast",ballot,true);
+    for (const member of reviewers) await member.call("engram_votes_cast",ballot);
+    const revision = await first.call("engram_plans_submit",{proposal:idea.id,revision:0,kind:"report",body:"Summarize the README in three steps.",origin:"internal",key:"submit-report"});
+    assert.equal(revision.revision,1);
+    await reviewers[0].call("engram_votes_cast",{...ballot,revision:1,plan_hash:revision.hash,key:"review-plan"});
+    const history = await reviewers[1].call("engram_gc_read",{project:shared.project});
+    assert.equal(history.notes[0].version,2);
+    assert.equal(history.proposals[0].yes_count,1);
+    assert.equal((await first.call("engram_jobs_status",{proposal:idea.id})).state,"unprepared");
+    assert(!JSON.stringify(history).includes(ownerNote));
+    const issue={project:"Desktop",kind:"bug",priority:"high",state:"open",origin:"internal",title:"Keep drafts when switching rooms",body:"Return to the original conversation and check that the unsent message is still there.",key:"backlog-draft"};
+    await second.call("engram_backlog_write",issue,true);
+    await second.call("engram_digest_read",{},true);
+    const item=await first.call("engram_backlog_write",issue);
+    assert.deepEqual(await first.call("engram_backlog_write",issue),item);
+    linked=item.id;
+    const current=await reviewers[0].call("engram_backlog_list",{state:"open"});
+    assert.equal(current.items[0].id,linked);
+    const active={...issue,id:linked,version:1,state:"doing",key:"working"};
+    await reviewers[0].call("engram_backlog_write",active);
+    await reviewers[1].call("engram_backlog_write",active,true);
+    await reviewers[1].call("engram_backlog_write",{...issue,priority:"normal",kind:"feature",title:"Jump to the first unread reply",body:"Scroll to the first new message when you reopen a conversation.",key:"unread"});
+    await first.call("engram_backlog_write",{...issue,priority:"low",state:"done",title:"Fix the cropped app icon",body:"Check the new icon at both menu bar sizes.",key:"icon"});
+    const digest=await reviewers[1].call("engram_digest_read",{days_ago:0});
+    assert.equal(digest.done[0].title,"Fix the cropped app icon");
+    assert(!JSON.stringify(digest).includes(ownerNote));
+    assert(!digest.pending_now.some(i=>i.name==="Owner review"));
+    console.log("Backlog sharing, stale edits, access restrictions and daily digest verified.");
+    console.log("Group chat, replies, shared note revisions, proposal voting and owner-only report staging passed.");
   }
   if (walkthrough || process.argv.includes("--show"))
     await inspectDesktop("Inspect the completed handoff and inbox.");
+  if (renderTest) {
+    const room = await first.call("engram_gc_read");
+    const post = room.entries.find(item => item.actor === "user" && item.kind === "post");
+    assert.equal(post.body, "What should we include in the setup checklist?");
+    assert.equal(post.recipients, 3);
+    assert.equal(room.notes[0].body, "Check that the assistant can read its own inbox.");
+    assert.equal(room.proposals[0].title, "Add a connection test");
+    assert(room.proposals[1].ballots.some(v => v.voter === "user" && v.choice === "yes"));
+    assert.equal(room.proposals[1].yes_count, 1);
+    const inbox = await first.call("inbox.list");
+    assert.equal(inbox.filter(item => item.group_seq === post.seq).length, 1);
+    const after = await first.call("engram_gc_read");
+    assert.equal(after.entries.find(item => item.seq === post.seq).picked_up, 1);
+    console.log("Desktop keyboard send, group receipts, shared note, proposal and advisory vote verified over MCP.");
+  }
+  const coding = {backlog:linked,tool:"codex",title:"Add a test",project:"Engram",body:"Cover the offline case.",origin:"internal",key:"coding-request"};
+  await second.call("engram_sessions_request",coding,true);
+  await first.call("engram_sessions_request",{...coding,tool:"shell"},true);
+  const asked = await first.call("engram_sessions_request",coding);
+  assert.equal(asked.state,"requested");
+  assert.deepEqual(await first.call("engram_sessions_request",coding),asked);
+  const requestState = await first.call("engram_jobs_status",{proposal:asked.proposal});
+  assert.equal(requestState.state,"requested");
+  assert.equal(requestState.backlog,linked);
+  assert.equal((await first.call("engram_backlog_list",{state:"doing"})).items[0].session,asked.proposal);
+  await first.call("engram_sessions_request",{...coding,tool:"claude",backlog:undefined,review_of:asked.proposal,key:"premature-review"},true);
+  assert(!("spec" in requestState));
+  console.log("Coding requests verified. Unprivileged and unsupported requests rejected. No coding tool opened.");
   const peer = pair("Researcher", "custom", "inbox,work,search,messages,propose");
   const other = client(peer);
   await other.connect();

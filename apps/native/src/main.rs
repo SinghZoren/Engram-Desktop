@@ -1,10 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod catalog;
+mod chat;
 mod cli;
 mod client;
+mod coding;
 mod connections;
 mod forms;
+mod group;
+mod improvements;
+use engram_protocol::CodingAction;
 mod guides;
 mod hub;
 mod input;
@@ -16,6 +21,7 @@ mod pages;
 mod storage;
 mod style;
 mod tray;
+mod update;
 #[cfg(feature = "visual-tests")]
 mod visual;
 
@@ -24,6 +30,7 @@ use catalog::{list, name, state};
 use chrono::Utc;
 use engram_protocol::Command;
 use gpui::{prelude::*, *};
+use group::GroupForm;
 use input::TextInput;
 use serde_json::Value;
 use std::{collections::HashMap, time::Duration};
@@ -33,6 +40,13 @@ use tokio::runtime::Handle;
 use uuid::Uuid;
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--apply-update")) {
+        if let Err(error) = update::apply() {
+            eprintln!("Update failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -55,6 +69,7 @@ fn main() {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Sheet {
+    Group(GroupForm),
     Menu,
     Workspace,
     Search,
@@ -81,6 +96,9 @@ enum Sheet {
 }
 #[derive(Clone)]
 enum Msg {
+    Update,
+    Chat(chat::Action),
+    OlderGroup(i64),
     Tour(onboarding::Action),
     Go(Page),
     Open(Sheet, String),
@@ -93,6 +111,9 @@ enum Msg {
     SaveInboxHook,
     Compose,
     PickVault,
+    PickProject,
+    ShareOutcome,
+    Checkpoint,
     MoveVault,
     Prefill(Sheet, String),
     InstallCli,
@@ -118,6 +139,10 @@ fn open(sheet: Sheet, id: &str) -> Msg {
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Reply {
+    GroupSent,
+    GroupPage,
+    GroupReview,
+    SessionReady,
     Save,
     Pair,
     Models,
@@ -157,6 +182,9 @@ impl Form {
 }
 
 struct Ui {
+    updating: bool,
+    update_status: String,
+    chat: chat::Chat,
     runtime: Handle,
     watcher: Option<tokio::task::AbortHandle>,
     epoch: u64,
@@ -165,6 +193,7 @@ struct Ui {
     filter: &'static str,
     agent_filter: String,
     conversation: Option<i64>,
+    group_page: Option<Value>,
     focus: FocusHandle,
     ink: Ink,
     motion: bool,
@@ -200,6 +229,15 @@ impl Ui {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self {
+            chat: chat::Chat::new(cx),
+            updating: false,
+            update_status: if std::env::args_os().nth(1).as_deref()
+                == Some(std::ffi::OsStr::new("--update-failed"))
+            {
+                "The update could not be installed. Close any other running Engram processes and retry.".into()
+            } else {
+                String::new()
+            },
             runtime,
             watcher: None,
             epoch: 0,
@@ -208,6 +246,7 @@ impl Ui {
             filter: "All",
             agent_filter: String::new(),
             conversation: None,
+            group_page: None,
             focus,
             ink: Ink::new(!theme_file().is_some_and(|p| p.exists())),
             motion: !cfg!(target_os = "macos")
@@ -262,6 +301,8 @@ impl Ui {
         self.epoch += 1;
         let epoch = self.epoch;
         self.data = Value::Null;
+        self.chat = chat::Chat::new(cx);
+        self.group_page = None;
         self.offline.clear();
         self.notice.clear();
         self.error.clear();
@@ -281,6 +322,10 @@ impl Ui {
                 let _ = this.update(cx, |app, cx| {
                     if app.epoch == epoch {
                         let opening_settings = app.data.is_null() && app.page == Page::Settings;
+                        let reading_chat = app.page == Page::Group
+                            && app.filter == "Chat"
+                            && app.group_page.is_none();
+                        app.chat.observe(&data, reading_chat);
                         app.data = data;
                         if opening_settings {
                             app.read_startup(cx);
@@ -367,7 +412,24 @@ impl Ui {
                     }
                 };
                 match reply {
+                    Reply::GroupSent=>{
+                        app.chat.sent(cx);
+                        app.group_page=None;
+                    }
+                    Reply::GroupPage=>app.group_page=Some(value),
+                    Reply::SessionReady=>{
+                        if let (Some(fields),Some(next))=(app.form.extra.as_object_mut(),value.as_object()){
+                            fields.extend(next.clone());
+                        }
+                    }
+                    Reply::GroupReview=>{
+                        let mut p=value["proposals"][0].clone();
+                        p["history"]=value["history"].clone();
+                        p["votes"]=value["votes"].clone();
+                        app.form.extra=p;
+                    }
                     Reply::Save => {
+                        if app.page==Page::Group{app.group_page=None;}
                         if app.sheet == Some(Sheet::NewTask) {
                             app.page = Page::Tasks;
                             app.filter = "All";
@@ -457,13 +519,18 @@ impl Ui {
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.dismiss();
         self.page = page;
+        if page == Page::Group {
+            self.chat.latest();
+        }
         self.hover = Default::default();
         self.filter = match page {
+            Page::Group => "Chat",
             Page::Inbox => "Notes",
             Page::Gateway => connections::METHODS[0],
             _ => "All",
         };
         self.agent_filter.clear();
+        self.group_page = None;
         self.conversation = None;
         self.memory_results = None;
         if page == Page::Settings {
@@ -491,6 +558,14 @@ impl Ui {
             return;
         }
         match msg {
+            Msg::Update => self.update_app(cx),
+            Msg::Chat(action) => self.chat_action(action, w, cx),
+            Msg::OlderGroup(0) => self.group_page = None,
+            Msg::OlderGroup(before) => self.call(
+                group::command("gc.read", serde_json::json!({"before":before})),
+                Reply::GroupPage,
+                cx,
+            ),
             Msg::Tour(action) => self.handle_tour(action, w, cx),
             Msg::Go(page) => {
                 self.focus.focus(w, cx);
@@ -583,8 +658,48 @@ impl Ui {
                 Reply::Save,
                 cx,
             ),
+            Msg::PickProject => self.choose_project(cx),
+            Msg::Checkpoint => self.call(
+                Command::Coding {
+                    action: CodingAction::Checkpoint {
+                        proposal: self.form.id.clone(),
+                        expected: string(&self.form.extra, "digest").into(),
+                        label: self.form.get("checkpoint", cx),
+                    },
+                },
+                Reply::Details,
+                cx,
+            ),
+            Msg::ShareOutcome => {
+                let proposal = self.form.id.clone();
+                let summary = self.form.get("summary", cx);
+                let action = if self.form.extra["review_of"].is_string() {
+                    CodingAction::Verdict {
+                        proposal,
+                        summary,
+                        verdict: self.form.val("verdict").into(),
+                    }
+                } else {
+                    CodingAction::Close { proposal, summary }
+                };
+                self.call(Command::Coding { action }, Reply::Save, cx)
+            }
             Msg::Run(cmd) => {
                 let r = match cmd {
+                    Command::Room { ref operation, .. }
+                        if matches!(operation.as_str(), "backlog.list" | "digest.read") =>
+                    {
+                        Reply::GroupPage
+                    }
+                    Command::Coding {
+                        action:
+                            CodingAction::Inspect { .. }
+                            | CodingAction::Checkpoint { .. }
+                            | CodingAction::Restore { .. },
+                    } => Reply::Details,
+                    Command::Coding {
+                        action: CodingAction::Prepare { .. } | CodingAction::ReadReport { .. },
+                    } => Reply::SessionReady,
                     Command::Rotate { ref id, .. } => {
                         let c = find(&self.data, "connections", id);
                         self.form
@@ -663,6 +778,12 @@ impl Ui {
                 }
             }
             Msg::Filter(s) => {
+                if self.page == Page::Group && s == "Chat" {
+                    self.chat.latest();
+                }
+                if self.page == Page::Group {
+                    self.group_page = None;
+                }
                 self.filter = s;
                 if self.sheet == Some(Sheet::Task) {
                     self.dismiss();
@@ -690,6 +811,21 @@ impl Ui {
                 self.dispatch(Msg::Tour(action), w, cx);
             }
             return;
+        }
+        if self.page == Page::Group
+            && self.filter == "Chat"
+            && self.sheet.is_none()
+            && self.chat.draft.read(cx).focus_handle(cx).is_focused(w)
+        {
+            if key == "enter" && !m.shift && !self.chat.draft.read(cx).composing() {
+                cx.stop_propagation();
+                self.dispatch(Msg::Chat(chat::Action::Send), w, cx);
+                return;
+            }
+            if key == "escape" {
+                self.dispatch(Msg::Chat(chat::Action::CancelReply), w, cx);
+                return;
+            }
         }
         if key == "escape" && self.sheet.is_some() {
             self.dispatch(Msg::Close, w, cx);

@@ -12,9 +12,37 @@ SQLite records and revision history are plaintext. Use OS disk encryption and pr
 
 ## Permissions and external data
 
-Only the owner can approve tasks, verify proposals, configure providers and enable startup. Paid calls require explicit approval per attempt. API keys are held in the OS keyring. Never paste secrets into task descriptions, notes or memories. Audit records include operation names, decisions and IDs. Logs avoid provider response bodies and credentials. The native GPUI view displays untrusted values as text. It never executes HTML or follows links from assistant messages. Agents with messaging permission can send notes to other assistants in this workspace. Engram exposes no filesystem, terminal or deployment tools to them.
+Only the owner can approve tasks, verify proposals, configure providers and enable startup. Paid calls require explicit approval per attempt. API keys are held in the OS keyring. Never paste secrets into task descriptions, notes or memories. Audit records include operation names, decisions and IDs. The native GPUI view displays untrusted values as text. It never executes HTML or follows links from assistant messages. Agents with messaging permission can send notes to other assistants in this workspace. MCP exposes no runner controls, terminal or deployment tools.
 
 Do not run development builds with untrusted local web servers. The native desktop embeds its interface assets and uses typed commands to communicate with Core. Obtain the five executables from a trusted source and keep their directory protected against replacement.
+
+## Supervised coding sessions
+
+An assistant with Messages access can request Claude Code, Codex or Antigravity. The local owner chooses a repository and approves the reviewed prompt, executable, commit and target directory for one interactive launch. The handoff uses the owner's signed-in tool with its normal filesystem and service access. It can consume paid usage. The offline runner's network isolation, stop command and resource limits do not apply to this interactive app. Never approve an untrusted repository or prompt. A copy can contain confidential committed data. The app skips selected filenames but does not scan every blob for secrets. Verify changes before bringing them back to a project.
+
+The gateway cannot choose an executable, command line, local path or working directory, approve a request, invoke the updater, merge or push. Agents see the shared brief, votes, state and owner-supplied outcome. A process launch is recorded separately from completion. The owner is responsible for closing signed-in apps.
+
+Review snapshots, test copies and restores live beside the project outside the vault. They can include newly created, uncommitted files. Keep the parent directory private. A second tool receives the implementation and the original versions of changed files after an additional owner approval. Compare the reviewed file hash with the active copy and verify actual test evidence before sharing a verdict. The local report and file previews stay out of MCP. The group's shared records include request text, file hashes, outcomes and backlog edits. The shared digest excludes private tasks and approvals.
+
+## Desktop updates
+
+Only a local desktop action initiates an update. Engram reads the public GitHub release list over HTTPS, selects a higher published version including previews, pins the repository and filename, and verifies the asset size and GitHub SHA-256 digest. It stages only named application files. The GitHub account and release pipeline are part of this trust boundary. The digest is supplied by GitHub and provides no independent publisher signature. A failed swap attempts to restore the previous application files. Database backups remain the owner's responsibility.
+
+## Group chat
+
+Each group post creates an inbox copy for each eligible assistant other than the sender. Removing Messages access stops pending deliveries and blocks room reads. Copies already fetched by a client cannot be recalled. The owner can include shared local or API workers on a single message. Every such call requires separate approval, and the result becomes visible to the whole room.
+
+The Messages grant includes the complete history of the Personal group, scratch notes and earlier versions, proposals, votes and shared report results. This includes assistants paired before the upgrade. Check access in **Agents** before posting. Projects organize the room and do not restrict visibility. Anyone with room access can edit an unlocked note. The owner must verify a specific version before it enters the shared vault. Direct messages, private jobs, credential material and local runner paths are excluded from room queries. Content and source declarations from assistants are untrusted.
+
+The gateway derives each vote from the authenticated connection. Multiple connections controlled by one person can represent multiple votes. Votes are advisory for execution. Only the owner can approve an exact job, and the runner still checks isolation and its single-use approval.
+
+## Experimental agent runner
+
+The [runner](docs/runner.md) allows agent code to execute locally. **It is off by default.** Only the personal workspace owner can enable it, prepare a synthetic Git repository or approve one attempt. Each approval binds the repository, commit and SHA-256 of the job specification for 24 hours. A changed base, mismatched plan or expired approval prevents dispatch. Tier results are advisory. Run `engram runner stop --all` to cancel queued work, terminate active runner processes and persistently disable launches.
+
+The experimental Linux x86-64 backend requires an owner-pinned executable and enforces a private network namespace, a read-only worktree root, an empty environment, closed inherited descriptors, resource limits and a syscall allowlist. It denies sockets and child creation. Core writes only `report.md` from bounded stdout, checks the resulting tree and quarantines unexpected changes or potential secrets. Setup failures are recorded and never fall back to an ordinary process. Windows, macOS and other unsupported systems refuse execution. There is no model network connection or credential forwarding.
+
+Trust the OS account, Git installation and the exact executable you pin. Keep the vault on a private local disk. The prompt, scratch repository, report, job log and receipts stay on disk in plaintext. Secret detection is heuristic. Receipt hashes help verify consistency. Anyone with write access to the database could also replace the hashes. Never reuse the disposable checkout as a trusted project.
 
 ## Personal gateway
 

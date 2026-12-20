@@ -1,3 +1,4 @@
+mod runner;
 mod shell;
 mod transfer;
 
@@ -21,6 +22,9 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Owner-only disposable jobs. Disabled until explicitly enabled.
+    #[command(subcommand)]
+    Runner(runner::Action),
     /// Open an interactive prompt with history and tab completion.
     Shell,
     /// Show the running Core version and uptime.
@@ -182,6 +186,10 @@ async fn main() -> Result<()> {
     let dir = ipc::data_dir()?;
     let mut ws = args.workspace;
     let cmd = match args.command.unwrap_or(Action::Shell) {
+        Action::Runner(action) => {
+            ensure!(ws == "local", "Runner requires the personal workspace");
+            return runner::run(&dir, action).await;
+        }
         Action::Vault(action) => {
             ensure!(ws == "local", "Select the personal workspace");
             return transfer::run(&dir, action).await;

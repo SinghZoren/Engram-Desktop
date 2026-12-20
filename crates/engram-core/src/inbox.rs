@@ -221,7 +221,10 @@ fn permission(op: &str) -> Result<&'static str> {
         | "search"
         | "decisions.list" => "inbox",
         "tasks.list" | "tasks.claim" | "tasks.update" | "tasks.submit_result" => "work",
-        "messages.send" | "tasks.request" | "artifacts.put" | "decisions.request" => "messages",
+        "digest.read" | "backlog.list" | "backlog.write" | "gc.read" | "gc.post"
+        | "notes.write" | "sessions.request" | "proposals.create" | "plans.submit"
+        | "votes.cast" | "jobs.status" | "messages.send" | "tasks.request" | "artifacts.put"
+        | "decisions.request" => "messages",
         "memory.search" => "search",
         "memory.propose" | "memory.proposals" => "propose",
         _ => bail!("Unsupported tool"),
@@ -233,6 +236,7 @@ pub async fn authenticated(db: &mut Db, proof: &str) -> Result<(String, String)>
 // Optional fields added in v2 must not invalidate a v1 retry.
 fn request_digest(op: &str, args: &Value) -> String {
     let fields: &[&str] = match op {
+        "sessions.request" => &["review_of", "backlog"],
         "messages.send" => &["reply_to", "task", "memory_id", "source"],
         "memory.propose" => &[
             "action",
@@ -277,7 +281,14 @@ pub async fn tool(db: &mut Db, id: &str, scopes: &str, op: &str, args: &Value) -
     );
     let key = if matches!(
         op,
-        "tasks.request"
+        "backlog.write"
+            | "gc.post"
+            | "sessions.request"
+            | "notes.write"
+            | "proposals.create"
+            | "plans.submit"
+            | "votes.cast"
+            | "tasks.request"
             | "artifacts.put"
             | "decisions.request"
             | "messages.send"
@@ -318,6 +329,7 @@ pub async fn tool(db: &mut Db, id: &str, scopes: &str, op: &str, args: &Value) -
         None
     };
     let result = match op {
+        "digest.read"|"backlog.list"|"backlog.write"|"gc.read"|"gc.post"|"notes.write"|"sessions.request"|"proposals.create"|"plans.submit"|"votes.cast"|"jobs.status"=>room::action(db,id,op,args).await?,
         "tools.list" => json!(true),
         "agent.register" | "agent.get_capabilities" => {
             if op == "agent.register" {

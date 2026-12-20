@@ -1940,7 +1940,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engram-cli"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "age",
  "anyhow",
@@ -1957,7 +1957,7 @@ dependencies = [
 
 [[package]]
 name = "engram-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1968,6 +1968,7 @@ dependencies = [
  "engram-protocol",
  "hmac 0.12.1",
  "keyring",
+ "libc",
  "reqwest",
  "ring",
  "serde",
@@ -1979,11 +1980,12 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "engram-daemon"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "engram-core",
@@ -1998,7 +2000,7 @@ dependencies = [
 
 [[package]]
 name = "engram-desktop"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2007,7 +2009,11 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "reqwest",
+ "semver",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
  "tokio",
  "tray-icon",
  "unicode-segmentation",
@@ -2019,7 +2025,7 @@ dependencies = [
 
 [[package]]
 name = "engram-gateway"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2035,7 +2041,7 @@ dependencies = [
 
 [[package]]
 name = "engram-mcp"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "engram-protocol",
@@ -2048,7 +2054,7 @@ dependencies = [
 
 [[package]]
 name = "engram-protocol"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "directories",

@@ -12,6 +12,10 @@ visual-tests = ["gpui/test-support", "gpui_platform/test-support"]
 engram-protocol.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
+sha2 = "0.10"
+semver = "1"
+tempfile.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 gpui = "=0.3.0"

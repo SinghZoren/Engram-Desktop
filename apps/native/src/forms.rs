@@ -93,6 +93,7 @@ impl Ui {
         self.form.key = Uuid::new_v4().to_string();
         let mut focus = "";
         match sheet {
+            Group(mode) => focus = self.open_group(mode, &id, cx),
             NewTask | Post | Automation => {
                 let first = self
                     .agents_for(sheet)
@@ -293,6 +294,7 @@ impl Ui {
         let key = f.key.clone();
         let mut reply = Reply::Save;
         let command = match sheet {
+            Sheet::Group(mode) => self.submit_group(mode, cx)?,
             Sheet::NewTask => {
                 ensure!(!get("agent").is_empty(), "Choose an assignee.");
                 Command::Create {
@@ -501,7 +503,12 @@ impl Ui {
         }
         view
     }
-    fn check(&self, key: &'static str, title: &str, cx: &Context<Self>) -> Stateful<Div> {
+    pub(super) fn check(
+        &self,
+        key: &'static str,
+        title: &str,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let k = self.ink;
         self.hit(key, Msg::Toggle(key), cx)
             .gap(px(10.))
@@ -792,6 +799,20 @@ impl Ui {
                 Msg::Run(Command::Pickup {
                     id: id.clone(),
                     enabled: !work,
+                }),
+                false,
+                cx,
+            )));
+            let messaging = grant_status(c, "messages") != "Restricted";
+            grants = grants.child(row().mt(px(8.)).child(self.btn(
+                if messaging {
+                    "Disable messages and group access"
+                } else {
+                    "Enable messages and group access"
+                },
+                Msg::Run(Command::Messaging {
+                    id: id.clone(),
+                    enabled: !messaging,
                 }),
                 false,
                 cx,
@@ -1695,6 +1716,7 @@ impl Ui {
         let mut v = col().gap(px(17.));
         match sheet{
  Menu=>unreachable!(),
+ Group(mode)=>self.group_body(mode,cx),
             Workspace=>v.child(self.setting("Personal","Your agents and shared vault.","Open",Msg::Switch("local"),cx)).child(self.setting("Demo","A separate workspace with simulated workers.","Try demo",Msg::Switch("demo"),cx)),
  Search=>self.find_view(cx),
  NewTask|Post|Automation=>self.assignment(sheet,cx),
@@ -1737,6 +1759,7 @@ impl Ui {
             return None;
         }
         Some(match sheet {
+            Group(mode) => return mode.submit(),
             NewTask => "Create task",
             Post => "Send note",
             Automation => "Save automation",
@@ -1768,6 +1791,7 @@ impl Ui {
         use Sheet::*;
         let k = self.ink;
         let title = match sheet {
+            Group(mode) => mode.title(),
             Menu => return self.more_menu(cx),
             Workspace => "Workspace",
             Search => "Search",
@@ -1794,18 +1818,19 @@ impl Ui {
             MoveVault => "Move your vault?",
         };
         let mut panel = col()
+            .max_w(relative(0.96))
             .occlude()
             .max_h(relative(0.91))
-            .w(px(
-                if matches!(
-                    sheet,
-                    Contact | Pair | Token | Task | Local | WorkerDetails | Login
-                ) {
-                    626.
-                } else {
-                    570.
-                },
-            ))
+            .w(px(if matches!(sheet, Group(GroupForm::Changes)) {
+                900.
+            } else if matches!(
+                sheet,
+                Contact | Pair | Token | Task | Local | WorkerDetails | Login | Group(_)
+            ) {
+                626.
+            } else {
+                570.
+            }))
             .rounded(px(24.))
             .overflow_hidden()
             .bg(rgb(k.paper))

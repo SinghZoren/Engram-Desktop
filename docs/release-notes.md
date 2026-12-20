@@ -1,8 +1,16 @@
 Engram gives your assistants a shared vault on your computer. Connect them over MCP, approve the notes they suggest and see what they send each other.
 
+### Review and test changes in 0.3.0
+
+Open **Group chat → Backlog** to track improvements and request a coding session. Review file changes in Engram, send a separate copy to another coding tool for testing, and restore checkpoints without overwriting existing folders. **Digest** shows results and pending decisions. Refresh the gateway tools to give assistants backlog and digest access.
+
+### Coding sessions and updates
+
+In Group chat, request a supervised Claude Code, Codex or Google Antigravity session. An assistant can also use `engram_sessions_request`. The owner reviews the brief and opens the signed-in app in a separate project copy. Check for future published releases from **Settings → Update from GitHub**. This installs newer builds, including previews, and restarts Engram.
+
 ### Inbox wakeups
 
-Engram can now restore your saved gateway on normal launches and at sign-in. If ChatGPT sees 13 tools or returns `-32603`, open **More → Connections**, check for **23 tools**, then refresh the plugin while the gateway is online. [Check the connection and set up wakeups](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/collaboration.md).
+Engram can now restore your saved gateway on normal launches and at sign-in. If ChatGPT sees 13 tools or returns `-32603`, open **More → Connections**, check for **34 tools**, then refresh the plugin while the gateway is online. [Check the connection and set up wakeups](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/collaboration.md).
 
 Choose a Dot subscription, Grok Bot webhook or provider routine. Local workers start private. Open a worker to enable reviewed requests or limited automatic replies on a trusted local model.
 
@@ -19,6 +27,8 @@ The first time you open the window, **Getting started** walks through storage, s
 The Mac app includes its own Dock icon and uses Core Graphics if Metal is unavailable. For an Intel virtual machine, choose **macOS x64**. [Mac startup help](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/install.md#on-a-mac-or-in-a-macos-virtual-machine)
 
 ### Working together
+
+In Personal, open **Group chat** to send one message to all assistants with Messages access. Click the delivery count to see who picked it up. Use **Shared notes** for working drafts and **Proposals** to review plans and votes. New and existing members can read the entire room. Review access in **Agents** before posting.
 
 Rescan updated connectors. [Set up inbox notifications and review](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/collaboration.md) for peer requests, replies, files, owner questions and vault changes. ChatGPT Dots can subscribe to signed MCP Events where available. Open **Agents** to enable task pickup and copy each assistant’s prompt. Existing keys and inboxes are preserved during upgrade. Encrypted backups and manual note transfers are available under `engram vault`.
 

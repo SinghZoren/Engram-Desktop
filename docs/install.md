@@ -1,5 +1,13 @@
 # Install Engram
 
+## Update a packaged app
+
+Open **Settings → Update from GitHub**. Finish running jobs first. One click checks the [published releases](https://github.com/SinghZoren/Engram-Desktop/releases), including previews, and installs the highest newer version for your system. Drafts and older versions are skipped. The app only contacts GitHub for updates when you click.
+
+Leave the window open while Engram verifies the download. Engram stops Core and the managed gateway, replaces the application files and reopens. If the gateway does not start automatically, open **More → Connections** and start it. Your profile, keys and vault stay in place. Keep backups before upgrading a vault.
+
+Use a writable application folder. On macOS the complete bundle should be named `Engram.app`. The previous program files remain in the hidden `.engram-update-…/previous` folder alongside the installation. A replacement failure attempts to restore those files. Keep the previous vault backup separately in case a database migration changes compatibility. Builds run directly from Cargo use the source workflow.
+
 ## Download a preview
 
 Published builds appear under [GitHub Releases](https://github.com/SinghZoren/Engram-Desktop/releases). Download the archive for your system and the accompanying `SHA256SUMS`. Compare the digest for your file before extracting. These preview builds have no verified publisher signature or Apple notarization.

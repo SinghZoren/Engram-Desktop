@@ -349,8 +349,8 @@ impl Ui {
         let mut view = col()
             .child(self.heading(
                 "Messages",
-                "Notes between you and your assistants.",
-                None,
+                "Direct notes between you and your assistants.",
+                (self.workspace == "local").then_some(("Group chat", Msg::Go(Page::Group))),
                 cx,
             ))
             .child(
@@ -606,6 +606,45 @@ impl Ui {
                 .child(self.tabs(&["All", "Pending", "Approved", "Rejected"], cx))
         }
         let mut shown = 0;
+        if !vault_only && matches!(self.filter, "All" | "Pending") {
+            for r in list(&self.data["group"], "requests") {
+                let state = string(r, "outcome");
+                if self.filter == "Pending" && !matches!(state, "requested" | "prepared") {
+                    continue;
+                }
+                shown += 1;
+                view = view
+                    .child(
+                        self.hit(
+                            format!("coding-{}", r["proposal"]),
+                            open(Sheet::Group(GroupForm::Review), string(r, "proposal")),
+                            cx,
+                        )
+                        .py(px(16.))
+                        .gap(px(14.))
+                        .child(icon("terminal", 20., k.accent))
+                        .child(
+                            col()
+                                .flex_1()
+                                .gap(px(4.))
+                                .child(
+                                    strong(string(r, "title").to_owned(), k.text, 15.).truncate(),
+                                )
+                                .child(label(
+                                    format!(
+                                        "{}  ·  {}  ·  {state}",
+                                        coding::name(string(r, "tool")),
+                                        string(r, "name")
+                                    ),
+                                    k.soft,
+                                    14.,
+                                )),
+                        )
+                        .child(icon("chevron-right", 16., k.muted)),
+                    )
+                    .child(rule(k));
+            }
+        }
         for a in self.rows("approvals") {
             let s = state(string(a, "status"));
             if vault_only {
@@ -1036,6 +1075,10 @@ impl Ui {
                 None,
                 cx,
             ))
+            .child(self.setting(
+                &format!("Engram {}",env!("CARGO_PKG_VERSION")),
+                if self.update_status.is_empty(){"Install the newest published GitHub release, including previews. Engram will restart if an update is available."}else{&self.update_status},
+                if self.updating{"Updating…"}else{"Update from GitHub"},Msg::Update,cx))
             .when(self.workspace == "local", |v| {
                 v.child(self.setting(
                     "Vault location",
@@ -1264,6 +1307,7 @@ impl Render for Ui {
             Page::Agents => self.agents(wide, cx),
             Page::Tasks => self.tasks(wide, cx),
             Page::Inbox => self.inbox(cx),
+            Page::Group => self.group_view(wide, window, cx),
             Page::Approvals => self.approvals(false, cx),
             Page::Memory => self.memory(cx),
             Page::Rules => self.rules(cx),
@@ -1272,6 +1316,8 @@ impl Render for Ui {
             Page::Gateway => self.gateway_view(wide, cx),
         };
         let home = self.page == Page::Hub;
+        let chatting =
+            self.page == Page::Group && self.filter == "Chat" && self.workspace == "local";
         let content = col()
             .id(SharedString::from(format!(
                 "body-{:?}-{}",
@@ -1279,19 +1325,27 @@ impl Render for Ui {
             )))
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .when(!chatting, |d| d.overflow_y_scroll())
             .items_center()
             .when(!home, |d| d.px(px(if wide { 44. } else { 27. })))
-            .child(view.w_full().flex_none().when(!home, |d| {
-                d.max_w(px(
-                    if matches!(self.page, Page::Memory | Page::Inbox | Page::Settings) {
-                        840.
-                    } else {
-                        970.
-                    },
-                ))
-                .pb(px(50.))
-            }));
+            .child(
+                view.w_full()
+                    .when(chatting, |d| d.flex_1().min_h_0().max_w(px(920.)))
+                    .when(!chatting, |d| d.flex_none())
+                    .when(!home && !chatting, |d| {
+                        d.max_w(px(
+                            if matches!(
+                                self.page,
+                                Page::Memory | Page::Inbox | Page::Settings | Page::Group
+                            ) {
+                                840.
+                            } else {
+                                970.
+                            },
+                        ))
+                        .pb(px(50.))
+                    }),
+            );
         center = if animate && !home {
             center.child(content.with_animation(
                 SharedString::from(format!("enter-{:?}", self.page)),

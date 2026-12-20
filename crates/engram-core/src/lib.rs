@@ -60,12 +60,15 @@ macro_rules! exec {
 mod agents;
 mod automation;
 mod bridge;
+mod coding;
 mod collaboration;
 mod demo;
 mod engine;
 mod inbox;
 mod local;
 mod memory;
+mod room;
+mod runner;
 mod semantic;
 mod startup;
 pub mod vault;
@@ -77,6 +80,7 @@ pub struct Core {
     revision: watch::Sender<String>,
     started: Instant,
     gateway: bridge::Gateway,
+    runner: runner::State,
 }
 fn authorized(role: Role, ws: &str, c: &Command) -> bool {
     use Command::*;
@@ -139,8 +143,14 @@ impl Core {
             revision: watch::channel(uid()).0,
             started: Instant::now(),
             gateway: Default::default(),
+            runner: runner::State::new(path)?,
         };
         let mut tx = core.pool.begin().await?;
+        runner::recover(&mut tx).await?;
+        exec!(
+            tx,
+            "UPDATE coding_sessions SET state='interrupted' WHERE state='opening'"
+        );
         exec!(
             tx,
             "UPDATE tasks SET status='failed',updated=?,finished=?,detail='Interrupted by restart. Review before retrying.' WHERE status='running' AND id NOT IN (SELECT task FROM leases)",
@@ -161,6 +171,14 @@ impl Core {
     }
     pub async fn execute(&self, role: Role, workspace: &str, command: Command) -> Result<Value> {
         use Command::*;
+        if let Coding { action } = command {
+            ensure!(role == Role::Owner && workspace == "local", "Owner only");
+            return self.coding(action, coding::Installed).await;
+        }
+        if let Runner { action } = command {
+            ensure!(role == Role::Owner && workspace == "local", "Owner only");
+            return self.runner_command(action).await;
+        }
         if let Gateway {
             proof,
             operation,
@@ -366,7 +384,11 @@ impl Core {
         use Command::*;
         let owner = origin == "user";
         let result = match c {
-            Backup { .. } => unreachable!(),
+            Backup { .. } | Runner { .. } | Coding { .. } => unreachable!(),
+            Room { operation, body } => {
+                ensure!(ws == "local" && owner, "Personal workspace owner only");
+                room::action(db, "user", &operation, &serde_json::from_str(&body)?).await?
+            }
             SharedPage { after } => {
                 ensure!(ws == "local", "Only the personal workspace can sync");
                 json!(rows!(
@@ -381,6 +403,11 @@ impl Core {
             }
             Snapshot => {
                 let revision = self.revision.borrow().clone();
+                let group = if ws == "local" {
+                    room::read(db, &json!({}), true).await?
+                } else {
+                    Value::Null
+                };
                 let agents = rows!(
                     db,
                     "SELECT * FROM agents WHERE workspace=? ORDER BY created,rowid",
@@ -398,7 +425,7 @@ impl Core {
                 );
                 let messages = rows!(
                     db,
-                    "SELECT m.*,coalesce(m.thread,m.id) AS conversation_id,p.content AS parent_content FROM messages m LEFT JOIN messages p ON p.id=m.reply_to WHERE m.workspace=? ORDER BY m.id DESC LIMIT 120",
+                    "SELECT m.*,coalesce(m.thread,m.id) AS conversation_id,p.content AS parent_content FROM messages m LEFT JOIN messages p ON p.id=m.reply_to WHERE m.workspace=? AND m.group_seq IS NULL AND (m.kind!='result' OR p.group_seq IS NULL) ORDER BY m.id DESC LIMIT 120",
                     ws
                 );
                 let memory = memory::search(db, ws, "user", "", "").await?;
@@ -431,9 +458,24 @@ impl Core {
                     ws,
                     now() - 86400000
                 );
-                json!({"connections":connections,"revision":revision,"agents":agents,"tasks":tasks,"events":events,"messages":messages,"memory":memory,"approvals":approvals,"automations":automations,"audit":audit,"activity":activity,"uptime":self.started.elapsed().as_secs(),"version":env!("CARGO_PKG_VERSION")})
+                json!({"group":group,"connections":connections,"revision":revision,"agents":agents,"tasks":tasks,"events":events,"messages":messages,"memory":memory,"approvals":approvals,"automations":automations,"audit":audit,"activity":activity,"uptime":self.started.elapsed().as_secs(),"version":env!("CARGO_PKG_VERSION")})
             }
             Pair { .. } => inbox::pair(db, ws, c).await?,
+            Messaging { id, enabled } => {
+                ensure!(owner && ws == "local", "Personal workspace owner only");
+                let scopes:String=sqlx::query_scalar("SELECT scopes FROM connections WHERE agent=? AND workspace='local' AND mode!='manual' AND revoked IS NULL").bind(&id).fetch_one(&mut *db).await?;
+                let mut next: Vec<_> = scopes.split(',').filter(|s| *s != "messages").collect();
+                if enabled {
+                    next.push("messages");
+                }
+                changed(exec!(
+                    db,
+                    "UPDATE connections SET scopes=? WHERE agent=?",
+                    next.join(","),
+                    &id
+                ))?;
+                json!({"id":id,"messages":enabled})
+            }
             Pickup { id, enabled } => {
                 let scopes:String=sqlx::query_scalar("SELECT scopes FROM connections WHERE agent=? AND workspace=? AND mode!='manual' AND revoked IS NULL").bind(&id).bind(ws).fetch_one(&mut *db).await?;
                 let mut next: Vec<_> = scopes.split(',').filter(|s| *s != "work").collect();

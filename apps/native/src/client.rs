@@ -14,6 +14,7 @@ pub async fn observe(ws: &'static str, tx: Sender<Value>) -> Result<()> {
         call(ws, Command::Demo).await?;
     }
     loop {
+        let date = chrono::Local::now().date_naive();
         let data = call(ws, Command::Snapshot).await?;
         let revision = data["revision"].as_str().unwrap_or_default().to_owned();
         if tx.send(data).await.is_err() {
@@ -27,6 +28,7 @@ pub async fn observe(ws: &'static str, tx: Sender<Value>) -> Result<()> {
         )
         .await?
             == revision
+            && chrono::Local::now().date_naive() == date
         {}
     }
     Ok(())

@@ -145,7 +145,7 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                     .update(cx, |ui, w, cx| {
                         ui.dismiss();
                         ui.page = page;
-                        ui.filter = if page == Page::Inbox { "Notes" } else { "All" };
+                        ui.filter = match page {Page::Inbox=>"Notes",Page::Group=>"Chat",_=>"All"};
                         if page == Page::Settings {
                             ui.cli = cli::check().ok();
                         }
@@ -279,6 +279,7 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                     (Page::Hub, "connected"),
                     (Page::Tasks, "overview"),
                     (Page::Inbox, "inbox"),
+                    (Page::Group, "group-chat"),
                     (Page::Agents, "personal-agents"),
                     (Page::Settings, "settings"),
                     (Page::Memory, "memory"),
@@ -288,6 +289,51 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                     show(page, None, cx);
                     render(file, cx);
                 }
+                show(Page::Group,None,cx);
+                for (tab,file) in [("Shared notes","group-notes"),("Proposals","group-proposals"),("Digest","digest"),("Backlog","backlog")]{
+                    handle.update(cx,|ui,w,cx|ui.dispatch(Msg::Filter(tab),w,cx)).unwrap();
+                    render(file,cx);
+                }
+                handle.update(cx,|ui,w,cx|{
+                    let first=&ui.backlog_data()["items"][0];
+                    let id=string(first,"id").to_owned();
+                    assert!(!id.is_empty());
+                    ui.open_form(Sheet::Group(GroupForm::Issue),id,w,cx);
+                    let cmd=ui.submit_group(GroupForm::Issue,cx).unwrap();
+                    ui.runtime.block_on(client::call("local",cmd)).unwrap();
+                }).unwrap();
+                render("backlog-edit",cx);
+                // Pure layout fixture. File I/O and launch policy are exercised in Core tests.
+                handle.update(cx,|ui,_,cx|{
+                    ui.dismiss();
+                    ui.sheet=Some(Sheet::Group(GroupForm::Changes));
+                    ui.form.id="fixture".into();
+                    ui.field("checkpoint","","Name this version",cx);
+                    ui.form.extra=serde_json::json!({"id":"fixture","tool":"claude","title":"Keep drafts when switching rooms","digest":"new","directory":"Engram-session","original":"Engram-session",
+                        "changes":[["src/chat.rs","Modified"],["tests/drafts.rs","Added"]],"file":"src/chat.rs","preview":{"before":711,"after":760,"lines":[[" ",22,"fn switch_room(&mut self, room: Room) {"],["-",23,"    self.draft.clear();"],["+",23,"    self.save_draft();"],["+",24,"    self.restore_draft(&room);"],[" ",25,"}"]]},
+                        "points":[{"id":"a","label":"Starting files","created":Utc::now().timestamp_millis(),"digest":"old"}],"reviews":[{"proposal":"b","tool":"codex","verdict":"passed","tested_hash":"old"}]});
+                }).unwrap();
+                render("changes",cx);
+                handle.update(cx,|ui,w,cx|{
+                    ui.open_form(Sheet::Group(GroupForm::Code),"review:fixture:claude".into(),w,cx);
+                    let Command::Room{body,..}=ui.submit_group(GroupForm::Code,cx).unwrap() else{unreachable!()};
+                    let payload:Value=serde_json::from_str(&body).unwrap();
+                    assert_eq!(payload["tool"],"codex");
+                    assert_eq!(payload["review_of"],"fixture");
+                }).unwrap();
+                render("request-tests",cx);
+                show(Page::Group,Some((Sheet::Group(GroupForm::Idea),"")),cx);
+                render("group-compose",cx);
+                show(Page::Group,Some((Sheet::Group(GroupForm::Code),"")),cx);
+                render("session-request",cx);
+                handle.update(cx, |ui,w,cx|{
+                    let id=string(&ui.data["group"]["proposals"][0],"id").to_owned();
+                    if !id.is_empty(){
+                        ui.open_form(Sheet::Group(GroupForm::Review),id,w,cx);
+                        assert_eq!(ui.form.extra["yes_count"],1);
+                    }
+                }).unwrap();
+                render("group-review",cx);
                 show(Page::Tasks, Some((Sheet::NewTask, "")), cx);
                 render("new-task", cx);
                 handle
@@ -333,6 +379,79 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                 render("vault-dark", cx);
                 show(Page::Hub, None, cx);
                 render("connected-dark", cx);
+                show(Page::Group,None,cx);
+                handle.update(cx, |ui,w,cx| {
+                    ui.busy=false;
+                    ui.ink=Ink::new(false);
+                    ui.chat.draft.read(cx).focus_handle(cx).focus(w,cx);
+                    ui.chat.draft.update(cx,|input,cx| gpui::EntityInputHandler::replace_text_in_range(input,None,"What should we include in the setup checklist?",w,cx));
+                }).unwrap();
+                AnyWindowHandle::from(handle).update(cx, |_,w,cx| {
+                    w.refresh();
+                    w.draw(cx).clear(cx);
+                    w.dispatch_keystroke(Keystroke::parse("shift-enter").unwrap(),cx);
+                }).unwrap();
+                assert!(handle.read(cx).unwrap().chat.draft.read(cx).content.ends_with('\n'), "Shift+Enter should insert a newline");
+                AnyWindowHandle::from(handle).update(cx, |_,w,cx| {
+                    w.dispatch_keystroke(Keystroke::parse("enter").unwrap(),cx);
+                }).unwrap();
+                assert!(handle.read(cx).unwrap().busy,"Enter should send a group post");
+            }
+        });
+        for _ in 0..60 {
+            if cx.update(|cx| !handle.read(cx).unwrap().busy){break}
+            cx.background_executor().timer(Duration::from_millis(100)).await;
+        }
+        cx.update(|cx| {
+            if handle.read(cx).unwrap().page==Page::Group {
+                handle.update(cx, |ui,_,cx| {
+                    assert!(!ui.busy && ui.error.is_empty(),"Group send failed {}",ui.error);
+                    assert!(ui.chat.draft.read(cx).content.is_empty());
+                    ui.data=ui.runtime.block_on(client::call("local",Command::Snapshot)).unwrap();
+                    ui.chat.latest();
+                }).unwrap();
+                render("group-sent",cx);
+                handle.update(cx, |ui,w,cx| {
+                    let seq=ui.data["group"]["chat"][0]["seq"].as_i64().unwrap();
+                    ui.chat_action(chat::Action::Delivery(seq),w,cx);
+                    ui.ink=Ink::new(true);
+                    ui.chat.latest();
+                }).unwrap();
+                render("group-receipts",cx);
+                handle.update(cx, |ui,w,cx| {
+                    let seq=ui.data["group"]["chat"][0]["seq"].as_i64().unwrap();
+                    ui.chat_action(chat::Action::Delivery(seq),w,cx);
+                    w.resize(size(px(820.),px(580.)));
+                    ui.chat.latest();
+                    cx.notify();
+                }).unwrap();
+            }
+        });
+        cx.background_executor().timer(Duration::from_millis(350)).await;
+        cx.update(|cx| {
+            if handle.read(cx).unwrap().page==Page::Group {
+                render("group-compact",cx);
+                handle.update(cx, |ui,w,cx| {
+                    let proposal=&ui.data["group"]["proposals"][0];
+                    let reviewed=ui.runtime.block_on(client::call("local",group::ballot(proposal,"yes"))).unwrap();
+                    assert_eq!(reviewed["yes_count"],1,"The owner cannot substitute for a peer");
+                    let post=ui.data["group"]["chat"][1].clone();
+                    ui.chat_action(chat::Action::Reply(post),w,cx);
+                    ui.chat.draft.update(cx,|input,cx| gpui::EntityInputHandler::replace_text_in_range(input,None,"Can you include a test connection?",w,cx));
+                    for mode in [GroupForm::Note, GroupForm::Idea] {
+                        ui.open_form(Sheet::Group(mode),String::new(),w,cx);
+                        if mode==GroupForm::Idea {
+                            ui.field("title","Add a connection test","",cx);
+                        }
+                        ui.field("body","Check that the assistant can read its own inbox.","",cx);
+                        let command=ui.submit_group(mode,cx).unwrap();
+                        ui.runtime.block_on(client::call("local",command)).unwrap();
+                        ui.dismiss();
+                    }
+                    assert_eq!(ui.chat.draft.read(cx).content.as_ref(),"Can you include a test connection?");
+                    ui.chat.latest();
+                }).unwrap();
+                render("group-reply",cx);
             }
             cx.quit();
         });
