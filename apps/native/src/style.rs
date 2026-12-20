@@ -82,6 +82,7 @@ pub fn icon(id: &str, s: f32, c: u32) -> Svg {
         "cpu" => include_bytes!("../icons/cpu.svg"),
         "dots" => include_bytes!("../icons/dots.svg"),
         "duet" => include_bytes!("../icons/duet.svg"),
+        "folder"=>br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z"/></svg>"#,
         "grok" => include_bytes!("../icons/grok.svg"),
         "inbox" => include_bytes!("../icons/inbox.svg"),
         "key-round" => include_bytes!("../icons/key-round.svg"),

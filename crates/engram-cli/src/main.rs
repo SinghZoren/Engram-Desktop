@@ -22,6 +22,17 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Manage local T3 Code and Obsidian connections. Use status to see connected IDs.
+    Integrations {
+        #[arg(default_value="status",value_parser=["status","t3.connect","t3.disconnect","obsidian.connect","obsidian.disconnect","obsidian.access","obsidian.list"])]
+        operation: String,
+        #[arg(long)]
+        path: Option<String>,
+        #[arg(long)]
+        agent: Option<String>,
+        #[arg(long,value_parser=["off","read","write"])]
+        level: Option<String>,
+    },
     /// Owner-only disposable jobs. Disabled until explicitly enabled.
     #[command(subcommand)]
     Runner(runner::Action),
@@ -186,6 +197,15 @@ async fn main() -> Result<()> {
     let dir = ipc::data_dir()?;
     let mut ws = args.workspace;
     let cmd = match args.command.unwrap_or(Action::Shell) {
+        Action::Integrations {
+            operation,
+            path,
+            agent,
+            level,
+        } => Command::Integration {
+            operation,
+            body: serde_json::json!({"path":path,"agent":agent,"level":level}).to_string(),
+        },
         Action::Runner(action) => {
             ensure!(ws == "local", "Runner requires the personal workspace");
             return runner::run(&dir, action).await;

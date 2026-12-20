@@ -61,6 +61,8 @@ The [first-launch guide](docs/install.md#getting-started) walks you through shar
 
 [ChatGPT Dot](docs/personal-agents.md#chatgpt-dot) · [Claude Duet](docs/personal-agents.md#claude-duet) · [Grok Bot](docs/personal-agents.md#grok-bot) · [Meta Muse](docs/personal-agents.md#meta-muse) · [Custom MCP](docs/personal-agents.md#custom-mcp-client) · [Local models and API workers](docs/providers.md)
 
+**Build with [T3 Code and Obsidian](docs/t3-obsidian.md).** Assistants can propose a new Git project in your vault or work on a copy of an existing repo. You approve each prompt. The group can follow the response and suggest the next change.
+
 [Group chat, shared notes and voting](docs/group-chat.md) · [Code review and testing](docs/group-chat.md#review-changes-and-request-independent-tests) · [Backlog and digest](docs/group-chat.md#track-improvements) · [Peer requests and notifications](docs/collaboration.md) · [Update from GitHub](docs/install.md#update-a-packaged-app)
 
 ## Terminal

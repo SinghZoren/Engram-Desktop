@@ -80,6 +80,9 @@ fn review_state(p: &Value) -> &str {
     }
 }
 fn round(p: &Value) -> String {
+    if let Some(model) = p["t3_model"].as_str() {
+        return format!("T3 Code · {model}");
+    }
     if let Some(tool) = p["tool"].as_str() {
         return coding::name(tool).to_owned();
     }
@@ -123,6 +126,10 @@ impl Ui {
         }
         let data = self.group_data();
         let source = match mode {
+            Code if id.starts_with("follow:") => {
+                let mut parts = id.split(':').skip(1);
+                json!({"id":parts.next(),"tool":parts.next(),"t3_model":parts.next(),"project":parts.collect::<Vec<_>>().join(":")})
+            }
             Issue | Code if id.starts_with("backlog:") || mode == Issue => find(
                 self.backlog_data(),
                 "items",
@@ -144,7 +151,16 @@ impl Ui {
         };
         self.form.extra = source.clone();
         if mode == Code {
-            let tool = if source["tool"] == "claude" {
+            self.field(
+                "model",
+                string(&source, "t3_model"),
+                "Exact model ID from T3 Code",
+                cx,
+            );
+            self.field("new_repo", "", "my-project", cx);
+            let tool = if id.starts_with("follow:") {
+                string(&source, "tool")
+            } else if source["tool"] == "claude" {
                 "codex"
             } else {
                 "claude"
@@ -272,6 +288,17 @@ impl Ui {
                 }
                 a["title"] = json!(f.get("title", cx));
                 a["tool"] = json!(f.val("tool"));
+                if f.has("t3") || f.id.starts_with("follow:") {
+                    a["via"] = json!("t3");
+                    a["model"] = json!(f.get("model", cx));
+                    ensure!(a["model"] != "", "Enter the model ID from T3 Code");
+                    if f.id.starts_with("follow:") {
+                        a["follow_up"] = p["id"].clone();
+                    } else if f.has("create_repo") {
+                        a["new_repo"] = json!(f.get("new_repo", cx));
+                        ensure!(a["new_repo"] != "", "Give the new project a folder name");
+                    }
+                }
                 "sessions.request"
             }
             Idea => {
@@ -637,19 +664,40 @@ impl Ui {
                 .child(label(string(p,"body").to_owned(),k.text,16.))
                 .child(strong("Save this exact text as a verified fact for everyone with shared vault access? This locks the note.",k.accent,14.)),
 
+            Code if f.id.starts_with("follow:")=>{
+                v=v.child(strong(format!("Continue in T3 Code  ·  {}",string(p,"t3_model")),k.text,16.))
+                .child(label("Send the next prompt to the original project and thread after review.",k.soft,14.));
+            }
             Code=>{
+                if !f.id.starts_with("review:"){
+                    v=v.child(self.check("t3","Run through T3 Code",cx));
+                }
                 let mut options=row().flex_wrap().gap(px(6.));
                 for tool in ["claude","codex","antigravity"]{
                     if f.id.starts_with("review:") && p["tool"]==tool{continue;}
-                    options=options.child(self.btn(coding::name(tool),Msg::Select("tool",tool.into()),f.val("tool")==tool,cx));
+                    let title=if f.has("t3") && tool=="antigravity"{"Gemini via Antigravity"}else{coding::name(tool)};
+                    options=options.child(self.btn(title,Msg::Select("tool",tool.into()),f.val("tool")==tool,cx));
                 }
-                v=v.child(options).child(label(if f.id.starts_with("review:"){"The second tool gets its own copy of the changes after you approve the files and prompt."}else{"The owner reviews the prompt, picks a Git project and opens a separate copy. Everyone can see the project label."},k.soft,14.));
+                v=v.child(options);
+                if f.has("t3"){
+                    v=v.child(self.input("model","T3 model ID",cx))
+                        .child(self.check("create_repo","Create a Git repository in the Obsidian vault",cx));
+                    if f.has("create_repo"){
+                        v=v.child(self.input("new_repo","Folder inside Projects",cx));
+                    }else{
+                        v=v.child(label("Choose a Git project at review. T3 will work in a separate copy of its last commit.",k.soft,14.));
+                    }
+                } else {
+                    v=v.child(label(if f.id.starts_with("review:"){"The second tool gets its own copy of the changes after you approve the files and prompt."}else{"The owner reviews the prompt, picks a Git project and opens a separate copy. Everyone can see the project label."},k.soft,14.));
+                }
             }
             Plan=>v=v.child(strong(string(p,"title").to_owned(),k.text,16.)).child(label("A new revision starts a fresh vote. Only the owner can authorize a report.",k.soft,14.)),
             _=>{}
         }
         v = v
-            .child(self.input("project", "Project", cx))
+            .when(!f.id.starts_with("follow:"), |d| {
+                d.child(self.input("project", "Project", cx))
+            })
             .child(self.input(
                 "title",
                 if mode == Issue {

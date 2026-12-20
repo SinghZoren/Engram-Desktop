@@ -1,4 +1,4 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod catalog;
 mod chat;
@@ -9,7 +9,9 @@ mod connections;
 mod forms;
 mod group;
 mod improvements;
+mod links;
 use engram_protocol::CodingAction;
+use links::LinkSheet;
 mod guides;
 mod hub;
 mod input;
@@ -69,6 +71,7 @@ fn main() {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Sheet {
+    Link(LinkSheet),
     Group(GroupForm),
     Menu,
     Workspace,
@@ -96,6 +99,10 @@ enum Sheet {
 }
 #[derive(Clone)]
 enum Msg {
+    Browse(String, String, u64),
+    PickObsidian,
+    InObsidian(String),
+    Access(String, String),
     Update,
     Chat(chat::Action),
     OlderGroup(i64),
@@ -139,6 +146,10 @@ fn open(sheet: Sheet, id: &str) -> Msg {
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Reply {
+    Browse,
+    ObRead,
+    ObSave,
+    Access,
     GroupSent,
     GroupPage,
     GroupReview,
@@ -210,6 +221,7 @@ struct Ui {
     error: String,
     busy: bool,
     notice: String,
+    browser: Value,
     gateway: Value,
     startup: Option<bool>,
     guide: onboarding::Guide,
@@ -266,6 +278,7 @@ impl Ui {
             error: String::new(),
             busy: false,
             notice: String::new(),
+            browser: Value::Null,
             gateway: Value::Null,
             startup: None,
             guide: Default::default(),
@@ -301,6 +314,7 @@ impl Ui {
         self.epoch += 1;
         let epoch = self.epoch;
         self.data = Value::Null;
+        self.browser = Value::Null;
         self.chat = chat::Chat::new(cx);
         self.group_page = None;
         self.offline.clear();
@@ -412,6 +426,14 @@ impl Ui {
                     }
                 };
                 match reply {
+                    Reply::Browse=>{app.browser=value; app.dismiss();},
+                    Reply::ObRead=>{app.field("body",string(&value,"content"),"Write a note…",cx);app.form.extra=value;},
+                    Reply::Access=>{app.data["integrations"]=value;app.toast("Access saved",cx)},
+                    Reply::ObSave=>{
+                        app.dismiss();
+                        app.toast("Saved to Obsidian",cx);
+                        if app.page==Page::Memory && app.filter=="Obsidian"{app.browse(string(&app.browser,"path").to_owned(),String::new(),0,cx);}
+                    },
                     Reply::GroupSent=>{
                         app.chat.sent(cx);
                         app.group_page=None;
@@ -558,6 +580,27 @@ impl Ui {
             return;
         }
         match msg {
+            Msg::Browse(path, query, offset) => self.browse(path, query, offset, cx),
+            Msg::InObsidian(file) => {
+                if let Some(root) = self.data["integrations"]["path"].as_str() {
+                    let path = std::path::Path::new(root).join(file);
+                    if let Some(p) = path.to_str()
+                        && let Ok(url) =
+                            reqwest::Url::parse_with_params("obsidian://open", [("path", p)])
+                    {
+                        cx.open_url(&url.as_str().replace('+', "%20"));
+                    }
+                }
+            }
+            Msg::PickObsidian => self.pick_obsidian(cx),
+            Msg::Access(agent, level) => self.call(
+                links::cmd(
+                    "obsidian.access",
+                    serde_json::json!({"agent":agent,"level":level}),
+                ),
+                Reply::Access,
+                cx,
+            ),
             Msg::Update => self.update_app(cx),
             Msg::Chat(action) => self.chat_action(action, w, cx),
             Msg::OlderGroup(0) => self.group_page = None,
@@ -785,6 +828,13 @@ impl Ui {
                     self.group_page = None;
                 }
                 self.filter = s;
+                if self.page == Page::Memory
+                    && s == "Obsidian"
+                    && self.data["integrations"]["path"].is_string()
+                {
+                    self.browser = Value::Null;
+                    self.browse(String::new(), String::new(), 0, cx);
+                }
                 if self.sheet == Some(Sheet::Task) {
                     self.dismiss();
                     self.focus.focus(w, cx)

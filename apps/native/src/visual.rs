@@ -289,6 +289,25 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                     show(page, None, cx);
                     render(file, cx);
                 }
+                show(Page::Memory,None,cx);
+                handle.update(cx,|ui,_,_|{
+                    ui.filter="Obsidian";
+                    ui.browser=ui.runtime.block_on(client::call("local",links::cmd("obsidian.list",serde_json::json!({"path":"Projects"})))).unwrap();
+                    assert!(list(&ui.browser,"items").iter().any(|v|v["path"]=="Projects/Readme.md"));
+                }).unwrap();
+                render("obsidian",cx);
+                handle.update(cx,|ui,w,cx|{
+                    ui.open_form(Sheet::Link(LinkSheet::Canvas),"Projects".into(),w,cx);
+                    assert_eq!(list(&ui.form.extra,"nodes").len(),2);
+                    ui.field("path","Projects/Board.canvas","",cx);
+                    let (command,_)=ui.submit_link(LinkSheet::Canvas,cx).unwrap();
+                    ui.runtime.block_on(client::call("local",command)).unwrap();
+                }).unwrap();
+                render("obsidian-canvas",cx);
+                show(Page::Settings,Some((Sheet::Link(LinkSheet::Access),"")),cx);
+                render("obsidian-access",cx);
+                show(Page::Settings,Some((Sheet::Link(LinkSheet::T3),"")),cx);
+                render("t3-connect",cx);
                 show(Page::Group,None,cx);
                 for (tab,file) in [("Shared notes","group-notes"),("Proposals","group-proposals"),("Digest","digest"),("Backlog","backlog")]{
                     handle.update(cx,|ui,w,cx|ui.dispatch(Msg::Filter(tab),w,cx)).unwrap();
@@ -326,6 +345,18 @@ pub fn render_test(runtime: Handle, cx: &mut App) {
                 render("group-compose",cx);
                 show(Page::Group,Some((Sheet::Group(GroupForm::Code),"")),cx);
                 render("session-request",cx);
+                handle.update(cx,|ui,_,cx|{
+                    ui.form.toggles.extend(["t3","create_repo"]);
+                    ui.field("model","test-model","",cx);
+                    ui.field("new_repo","notes-tool","",cx);
+                    ui.field("title","Index project notes","",cx);
+                    ui.field("body","Build a local index and test it with sample notes.","",cx);
+                    let Command::Room{body,..}=ui.submit_group(GroupForm::Code,cx).unwrap() else{unreachable!()};
+                    let payload:Value=serde_json::from_str(&body).unwrap();
+                    assert_eq!(payload["via"],"t3");
+                    assert_eq!(payload["new_repo"],"notes-tool");
+                }).unwrap();
+                render("t3-request",cx);
                 handle.update(cx, |ui,w,cx|{
                     let id=string(&ui.data["group"]["proposals"][0],"id").to_owned();
                     if !id.is_empty(){

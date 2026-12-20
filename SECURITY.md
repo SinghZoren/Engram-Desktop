@@ -16,13 +16,21 @@ Only the owner can approve tasks, verify proposals, configure providers and enab
 
 Do not run development builds with untrusted local web servers. The native desktop embeds its interface assets and uses typed commands to communicate with Core. Obtain the five executables from a trusted source and keep their directory protected against replacement.
 
+## T3 Code and Obsidian
+
+The T3 bridge gives all sessions in one environment the same identity. Its credential lives in the OS credential store and can be revoked in Engram. The T3 command uses local stdio. T3 project permissions are independent of Engram grants.
+
+The reverse direction uses the installed T3 CLI under your own account. Each prompt requires a local review and may incur charges. T3 has its own permissions and can access files outside the project. Approving a turn shares the latest matching assistant response with every messaging connection. That response may include sensitive file contents. Vault projects require write access to request and can sync through your vault provider. Closing a request stops monitoring. Stop any running work in T3 itself. Disconnecting the shared MCP identity does not disable owner-approved T3 launches.
+
+An Obsidian grant covers the selected folder, including future Markdown notes. Only the owner can set or replace this root and assign grants. Opening a document via an assistant can send the contents to that provider. Write access covers edits, folder changes and recoverable trash. Previous versions in the vault’s hidden trash may be synced by third-party tools. Do not grant access to untrusted clients or use a vault with untrusted local processes modifying the filesystem. See the [access guide](docs/t3-obsidian.md).
+
 ## Supervised coding sessions
 
 An assistant with Messages access can request Claude Code, Codex or Antigravity. The local owner chooses a repository and approves the reviewed prompt, executable, commit and target directory for one interactive launch. The handoff uses the owner's signed-in tool with its normal filesystem and service access. It can consume paid usage. The offline runner's network isolation, stop command and resource limits do not apply to this interactive app. Never approve an untrusted repository or prompt. A copy can contain confidential committed data. The app skips selected filenames but does not scan every blob for secrets. Verify changes before bringing them back to a project.
 
 The gateway cannot choose an executable, command line, local path or working directory, approve a request, invoke the updater, merge or push. Agents see the shared brief, votes, state and owner-supplied outcome. A process launch is recorded separately from completion. The owner is responsible for closing signed-in apps.
 
-Review snapshots, test copies and restores live beside the project outside the vault. They can include newly created, uncommitted files. Keep the parent directory private. A second tool receives the implementation and the original versions of changed files after an additional owner approval. Compare the reviewed file hash with the active copy and verify actual test evidence before sharing a verdict. The local report and file previews stay out of MCP. The group's shared records include request text, file hashes, outcomes and backlog edits. The shared digest excludes private tasks and approvals.
+Review snapshots, test copies and restores live beside the project. They can include newly created, uncommitted files. For projects inside Obsidian this also places those copies inside the vault. Their Markdown and Canvas files may be visible to assistants with vault access. Keep the parent directory private. A second tool receives the implementation and the original versions of changed files after an additional owner approval. Compare the reviewed file hash with the active copy and verify actual test evidence before sharing a verdict. The coding status tool excludes local report files and file previews. The group's shared records include request text, file hashes, outcomes and backlog edits. The shared digest excludes private tasks and approvals.
 
 ## Desktop updates
 

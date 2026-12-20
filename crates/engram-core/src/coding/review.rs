@@ -332,6 +332,10 @@ async fn load(pool: &SqlitePool, id: &str) -> Result<CopyState> {
     let raw:String=sqlx::query_scalar("SELECT spec FROM coding_sessions WHERE proposal=? AND state IN ('opened','closed','interrupted')
         AND NOT EXISTS(SELECT 1 FROM coding_reviews WHERE request=coding_sessions.proposal)").bind(id).fetch_optional(pool).await?.context("Choose an opened coding session")?;
     let spec: Value = serde_json::from_str(&raw)?;
+    ensure!(
+        spec["follow_up"].is_null(),
+        "Inspect changes on the original T3 project"
+    );
     let path = sqlx::query_scalar::<_, String>(
         "SELECT folder FROM coding_restores WHERE proposal=? ORDER BY id DESC LIMIT 1",
     )

@@ -161,7 +161,19 @@ async fn discovery(State(g): State<Arc<Gateway>>) -> Response {
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     if env::args().any(|a| a == "--stdio") {
-        let key = env::var("ENGRAM_ACCESS_TOKEN").context("Missing ENGRAM_ACCESS_TOKEN")?;
+        let key = if env::args().any(|a| a == "--t3") {
+            ensure!(
+                env::var_os("ENGRAM_HOME").is_none(),
+                "T3 uses the default profile"
+            );
+            let token = keyring::Entry::new("org.engram.desktop", "t3-code")?
+                .get_password()
+                .context("Connect T3 Code in Engram Settings")?;
+            engram_protocol::ensure_core(&data_dir()?).await?;
+            token
+        } else {
+            env::var("ENGRAM_ACCESS_TOKEN").context("Missing ENGRAM_ACCESS_TOKEN")?
+        };
         let conn = Connection::authenticate(token_proof(&key)).await?;
         conn.serve(rmcp::transport::stdio())
             .await?

@@ -206,7 +206,12 @@ pub(super) fn resource(body: &Value) -> Result<&str> {
 }
 fn permission(op: &str) -> Result<&'static str> {
     Ok(match op {
-        "authenticate"
+        "obsidian.list"
+        | "obsidian.search"
+        | "obsidian.read"
+        | "obsidian.write"
+        | "obsidian.manage"
+        | "authenticate"
         | "tools.list"
         | "agent.register"
         | "agent.get_capabilities"
@@ -264,6 +269,9 @@ pub async fn tool(db: &mut Db, id: &str, scopes: &str, op: &str, args: &Value) -
         scopes.split(',').any(|p| Some(p) == permission(op).ok()),
         "Permission denied"
     );
+    if op.starts_with("obsidian.") {
+        integrations::authorize(db, id, op).await?;
+    }
     if op == "authenticate" {
         exec!(
             db,
@@ -281,7 +289,9 @@ pub async fn tool(db: &mut Db, id: &str, scopes: &str, op: &str, args: &Value) -
     );
     let key = if matches!(
         op,
-        "backlog.write"
+        "obsidian.write"
+            | "obsidian.manage"
+            | "backlog.write"
             | "gc.post"
             | "sessions.request"
             | "notes.write"
@@ -330,6 +340,7 @@ pub async fn tool(db: &mut Db, id: &str, scopes: &str, op: &str, args: &Value) -
     };
     let result = match op {
         "digest.read"|"backlog.list"|"backlog.write"|"gc.read"|"gc.post"|"notes.write"|"sessions.request"|"proposals.create"|"plans.submit"|"votes.cast"|"jobs.status"=>room::action(db,id,op,args).await?,
+        x if x.starts_with("obsidian.")=>integrations::operate(db,op,args).await?,
         "tools.list" => json!(true),
         "agent.register" | "agent.get_capabilities" => {
             if op == "agent.register" {
@@ -357,7 +368,8 @@ pub async fn tool(db: &mut Db, id: &str, scopes: &str, op: &str, args: &Value) -
                     .fetch_one(&mut *db)
                     .await?;
             let name:String=sqlx::query_scalar("SELECT name FROM agents WHERE id=?").bind(id).fetch_one(&mut *db).await?;
-            json!({"agent":id,"name":name,"permissions":scopes.split(',').collect::<Vec<_>>(),"declared":serde_json::from_str::<Value>(&declared)?,"execution":"pickup","lease_seconds":900})
+            let obsidian=sqlx::query_scalar::<_,String>("SELECT level FROM obsidian_access WHERE agent=?").bind(id).fetch_optional(&mut *db).await?;
+            json!({"obsidian":obsidian,"agent":id,"name":name,"permissions":scopes.split(',').collect::<Vec<_>>(),"declared":serde_json::from_str::<Value>(&declared)?,"execution":"pickup","lease_seconds":900})
         }
         "workspace.get_context" => {
             let peers = if scopes.split(',').any(|s| s == "messages") {

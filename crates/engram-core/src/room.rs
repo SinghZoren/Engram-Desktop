@@ -76,6 +76,7 @@ pub(super) async fn read(db: &mut Db, a: &Value, owner: bool) -> Result<Value> {
         l.hash,l.body AS plan,l.kind,l.policy,l.tier,l.origin AS plan_origin,l.created AS submitted,
         b.task,t.base_sha,t.spec_hash,coalesce(j.state,k.status) AS job_state,s.sha256 AS receipt,
         c.tool,c.outcome AS session_state,c.result AS session_result,rv.parent AS review_of,rv.digest AS tested_hash,rv.verdict,bs.item AS backlog,
+        tt.model AS t3_model,tt.new_repo,tt.follow_up,tt.status AS t3_status,tt.checked AS t3_checked,
         CASE WHEN ? THEN (SELECT folder FROM coding_restores WHERE proposal=p.id ORDER BY id DESC LIMIT 1) END AS active_directory,
         CASE WHEN ? THEN c.spec END AS session_spec, CASE WHEN ? THEN c.digest END AS session_digest,
         CASE WHEN ? THEN c.error END AS session_error,CASE WHEN ? THEN t.spec END AS spec,
@@ -84,6 +85,7 @@ pub(super) async fn read(db: &mut Db, a: &Value, owner: bool) -> Result<Value> {
            FROM votes v LEFT JOIN agents agent ON agent.id=v.voter WHERE v.proposal=p.id AND v.revision=p.revision) AS ballots
         FROM room_current p JOIN room_reviews r ON r.proposal=p.id AND r.revision=p.revision
         LEFT JOIN coding_requests c ON c.proposal=p.id LEFT JOIN coding_reviews rv ON rv.request=p.id LEFT JOIN backlog_sessions bs ON bs.proposal=p.id LEFT JOIN agents a ON a.id=p.proposer LEFT JOIN plans l ON l.proposal=p.id AND l.revision=p.revision
+        LEFT JOIN t3_turns tt ON tt.proposal=p.id
         LEFT JOIN room_bindings b ON b.plan_hash=l.hash LEFT JOIN runner_plans t ON t.task=b.task
         LEFT JOIN tasks k ON k.id=b.task LEFT JOIN job_runs j ON j.task=b.task LEFT JOIN runner_receipts s ON s.run=j.id
         WHERE p.seq<? AND (? IS NULL OR p.project=?) AND (? IS NULL OR p.id=?) ORDER BY p.seq DESC LIMIT 40",
@@ -132,6 +134,12 @@ pub(super) async fn read(db: &mut Db, a: &Value, owner: bool) -> Result<Value> {
         result["chat"] = Value::Array(chat);
     }
     if let Some(id) = subject {
+        if owner
+            && let Some(turn) = coding::t3::status(db, id).await?
+            && let Some(p) = result["proposals"].get_mut(0)
+        {
+            p["t3"] = turn;
+        }
         result["history"] = json!(rows!(
             db,
             "SELECT revision,body,hash,tier,kind,origin,created FROM plans WHERE proposal=? ORDER BY revision DESC LIMIT 50",
@@ -473,6 +481,21 @@ pub(super) async fn action(db: &mut Db, actor: &str, op: &str, a: &Value) -> Res
         "proposals.create" | "sessions.request" => {
             // Preserve provenance when an outside brief is reused for testing or implementation.
             let mut meta = a.clone();
+            if op == "sessions.request"
+                && let Some(parent) = a["follow_up"].as_str()
+            {
+                let from = rows!(
+                    db,
+                    "SELECT project,origin FROM proposals WHERE id=?",
+                    parent
+                )
+                .pop()
+                .context("Unknown T3 project")?;
+                meta["project"] = from["project"].clone();
+                if from["origin"] == "outside" {
+                    meta["origin"] = json!("outside");
+                }
+            }
             if op == "sessions.request" && (a["backlog"].is_string() || a["review_of"].is_string())
             {
                 let from=rows!(db,"SELECT project,origin FROM proposals WHERE id=? UNION ALL SELECT project,origin FROM backlog WHERE id=?",a["review_of"].as_str(),a["backlog"].as_str()).pop().context("The linked item was not found")?;
@@ -515,6 +538,9 @@ pub(super) async fn action(db: &mut Db, actor: &str, op: &str, a: &Value) -> Res
                     time
                 );
                 improvements::link(db, a, &id, tool).await?;
+                if a["via"] == "t3" {
+                    coding::t3::link(db, actor, a, &id, tool).await?;
+                }
                 return Ok(
                     json!({"id":id,"proposal":id,"revision":0,"tool":tool,"deadline":time+86_400_000,"state":"requested","requires_owner":true}),
                 );
@@ -531,6 +557,9 @@ pub(super) async fn action(db: &mut Db, actor: &str, op: &str, a: &Value) -> Res
             )
             .pop()
             {
+                if let Some(turn) = coding::t3::status(db, proposal).await? {
+                    session["t3"] = turn;
+                }
                 session["reviews"] = json!(rows!(
                     db,
                     "SELECT proposal,tool,state,tested_hash,verdict,result FROM shared_sessions WHERE review_of=? ORDER BY updated DESC",

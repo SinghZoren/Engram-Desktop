@@ -701,9 +701,12 @@ impl Ui {
         let k = self.ink;
         let mut view=col()
             .child(self.heading("Vault","Share entries with all permitted assistants, choose one reader or keep them private.",Some(("Search vault",Msg::MemorySearch)),cx))
-            .child(row().justify_between().child(self.tabs(&["All","Shared","Private","For review"],cx))
-                .when(self.memory_results.is_some(),|d|d.child(self.btn("Clear search",Msg::ClearSearch,false,cx))))
+            .child(row().justify_between().child(self.tabs(if self.workspace=="local"{&["All","Shared","Private","For review","Obsidian"]}else{&["All","Shared","Private","For review"]},cx))
+                .when(self.memory_results.is_some()&&self.filter!="Obsidian",|d|d.child(self.btn("Clear search",Msg::ClearSearch,false,cx))))
             .child(div().h(px(15.)));
+        if self.filter == "Obsidian" && self.workspace == "local" {
+            return view.child(self.obsidian_view(cx));
+        }
         if self.filter == "For review" {
             return view.child(self.approvals(true, cx));
         }
@@ -747,6 +750,18 @@ impl Ui {
                     .flex_1()
                     .truncate(),
                 );
+            if self.data["integrations"]["path"].is_string()
+                && !private
+                && restricted.is_none()
+                && v["verified"] == 1
+            {
+                byline = byline.child(self.group_link(
+                    "To Obsidian",
+                    id,
+                    open(Sheet::Link(LinkSheet::Export), id),
+                    cx,
+                ));
+            }
             if !private {
                 byline = byline.child(
                     self.hit(
@@ -1080,7 +1095,9 @@ impl Ui {
                 if self.update_status.is_empty(){"Install the newest published GitHub release, including previews. Engram will restart if an update is available."}else{&self.update_status},
                 if self.updating{"Updating…"}else{"Update from GitHub"},Msg::Update,cx))
             .when(self.workspace == "local", |v| {
-                v.child(self.setting(
+                v.child(self.setting("T3 Code",if self.data["integrations"]["t3"].is_string(){"Connected locally. Start a new T3 session to load the tools."}else{"Give your T3 sessions one shared Engram inbox through local MCP."},"Manage",open(Sheet::Link(LinkSheet::T3),""),cx))
+                .child(self.setting("Obsidian",self.data["integrations"]["path"].as_str().unwrap_or("Connect a folder of Markdown notes and Canvas files."),"Vault access",open(Sheet::Link(LinkSheet::Access),""),cx))
+                .child(self.setting(
                     "Vault location",
                     &self.vault,
                     "Change folder",

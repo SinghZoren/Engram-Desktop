@@ -1,6 +1,6 @@
 # Connection gateway
 
-The Rust `engram-gateway` executable exposes 34 tools and the authenticated MCP Events methods through the [official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk). It has a separate signed local IPC role. The daemon rechecks the authenticated identity, workspace and operation grant inside each database transaction. The public interface has no owner commands. The optional [legacy stdio bridge](mcp.md) has different privileges and must never be proxied to remote clients.
+The Rust `engram-gateway` executable exposes 40 tools and the authenticated MCP Events methods through the [official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk). It has a separate signed local IPC role. The daemon rechecks the authenticated identity, workspace and operation grant inside each database transaction. The public interface has no owner commands. The optional [legacy stdio bridge](mcp.md) has different privileges and must never be proxied to remote clients.
 
 Start with the [assistant walkthroughs](personal-agents.md) or [credential and OAuth guide](authentication.md). This page describes the server.
 
@@ -73,7 +73,7 @@ engram personal pair Research --platform duet --mode oauth --issuer https://auth
 
 ## Tools and grants
 
-The eleven [group chat tools](group-chat.md) use their full names beginning with `engram_`. Use the `engram.` prefix for each name in the table below. Read `structuredContent.data` on success and check `isError` before using the payload. Tool discovery lists the full schema. The daemon enforces every grant on use. Arguments cannot select another workspace or impersonate another assistant. Peer task requests always go to owner review. Voting cannot authorize a job, change permissions or verify a vault entry.
+The five [Obsidian tools](t3-obsidian.md) use a separate per-assistant vault permission. The twelve [group chat tools](group-chat.md) include `engram_t3_request` and use their full names beginning with `engram_`. Use the `engram.` prefix for each name in the table below. Read `structuredContent.data` on success and check `isError` before using the payload. Tool discovery lists the full schema. The daemon enforces every grant on use. Arguments cannot select another workspace or impersonate another assistant. Peer task requests always go to owner review. Voting cannot authorize a job, change permissions or verify a vault entry.
 
 | Tool | Grant | Inputs and behavior |
 | --- | --- | --- |

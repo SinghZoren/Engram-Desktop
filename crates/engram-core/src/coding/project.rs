@@ -113,6 +113,8 @@ pub(super) fn omit(s: &str) -> bool {
                 | ".npmrc"
                 | ".netrc"
                 | ".mcp.json"
+                | "t3.json"
+                | ".t3"
                 | ".gitattributes"
                 | "engram_request.md"
                 | "engram_review.md"

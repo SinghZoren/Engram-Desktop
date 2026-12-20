@@ -20,6 +20,10 @@ const RESPONSE_LIMIT: usize = 16 * 1024 * 1024;
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
+    Integration {
+        operation: String,
+        body: String,
+    },
     Coding {
         action: CodingAction,
     },

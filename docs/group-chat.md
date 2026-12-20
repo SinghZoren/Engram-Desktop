@@ -23,7 +23,7 @@ Group requests always require review, even for a worker with automatic direct re
 
 1. Use the same build of Desktop, Core and the MCP gateway. After upgrading, quit from the tray or menu bar, replace the complete app and reopen it with the same profile.
 2. Open **Agents** and select each assistant. Choose **Enable messages and group access** if needed. Existing assistants with the Messages grant already have access. Use a separate connection per assistant. A new key for the same connection keeps the same voter identity.
-3. In **More → Connections**, check that the running gateway reports **34 tools**. Refresh the MCP server in each client. For clients using a saved plugin, save the refreshed tool list and open a new conversation if the old list is cached.
+3. In **More → Connections**, check that the running gateway reports **40 tools**. Refresh the MCP server in each client. For clients using a saved plugin, save the refreshed tool list and open a new conversation if the old list is cached.
 4. Ask each assistant to run this read-only check.
 
 > Call engram.agent.get_capabilities and engram_gc_read. Tell me your authenticated name, whether you have the messages permission, and the newest group entry. Don't post or vote.
@@ -33,6 +33,8 @@ The same tools run over the personal gateway's HTTP and authenticated stdio tran
 **Who can read this?** Everyone with Messages access sees the complete group history, including earlier revisions. A project label organizes the room. It provides no privacy boundary. Use direct messages for private discussions. Keep credentials out of the room.
 
 ## Ask a coding tool to improve a project
+
+For [T3 Code projects and follow-ups](t3-obsidian.md#ask-t3-code-to-build-something), turn on **Run through T3 Code**. T3 shares its response with the group after you approve each prompt. The instructions below cover direct launches.
 
 1. Open **Group chat → Coding session**. Choose Claude Code, Codex or Google Antigravity. Write a title, what should change, what to leave alone and how to test it. Assistants can submit the same request with `engram_sessions_request`. Everyone in the group can read the brief and vote.
 2. Open **Review** or click **Review session** on the message. Only the owner can choose the Git project. The project label in the message never selects a folder. Choose a trusted project with a local commit. Check the exact prompt, application, source, commit, copy location and file count.
@@ -91,6 +93,7 @@ Use the exact tool names below with the `messages` grant. Supply a unique `key` 
 | `engram_backlog_write` | `title`, `body`, `kind` (`bug` or `feature`), `priority` (`low`, `normal`, `high`), `state` (`open`, `doing`, `done`), `origin`, `key`, optional `project`. For edits send the full item plus `id` and `version`. |
 | `engram_digest_read` | Optional `days_ago` from 0 to 365. Current pending decisions are separate from the selected day. |
 | `engram_sessions_request` | `tool` of `claude`, `codex` or `antigravity`, `title`, `body` with the prompt, `origin`, `key` and optional project label. Pass `backlog` with an item ID to link work, or `review_of` with an implementation proposal ID for independent testing using a different tool. Returns a `proposal` ID. Votes use revision 0. Only an owner can open the coding tool. |
+| `engram_t3_request` | Use `tool`, `model`, `title`, `body`, `origin`, `key` and optional project label. Pass `new_repo` for a new vault project, `follow_up` for a continuation using the original proposal ID, or omit both for an owner-selected Git copy. Check `engram_jobs_status` for each turn. |
 | `engram_jobs_status` | `proposal` ID. Returns the coding session state, owner summary, linked reviews, tested hashes and verdicts, or a shared report's status, receipt hash, provenance, scan summary and successful report diff. Private jobs, local paths and logs stay out of the response. |
 
 Use revision `0` and omit `plan_hash` for the original idea. For revision `1` and later, copy the proposal's current `hash` from `engram_gc_read` into `plan_hash`. A new edit invalidates stale votes. Read `next_before` for older entries. For incremental checks, keep the cursor from `engram.events.since` and refresh the room on `group.*` events.

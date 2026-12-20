@@ -93,6 +93,7 @@ impl Ui {
         self.form.key = Uuid::new_v4().to_string();
         let mut focus = "";
         match sheet {
+            Link(mode) => focus = self.open_link(mode, &id, cx),
             Group(mode) => focus = self.open_group(mode, &id, cx),
             NewTask | Post | Automation => {
                 let first = self
@@ -294,6 +295,11 @@ impl Ui {
         let key = f.key.clone();
         let mut reply = Reply::Save;
         let command = match sheet {
+            Sheet::Link(mode) => {
+                let (cmd, r) = self.submit_link(mode, cx)?;
+                reply = r;
+                cmd
+            }
             Sheet::Group(mode) => self.submit_group(mode, cx)?,
             Sheet::NewTask => {
                 ensure!(!get("agent").is_empty(), "Choose an assignee.");
@@ -1716,6 +1722,7 @@ impl Ui {
         let mut v = col().gap(px(17.));
         match sheet{
  Menu=>unreachable!(),
+ Link(mode)=>self.link_body(mode,cx),
  Group(mode)=>self.group_body(mode,cx),
             Workspace=>v.child(self.setting("Personal","Your agents and shared vault.","Open",Msg::Switch("local"),cx)).child(self.setting("Demo","A separate workspace with simulated workers.","Try demo",Msg::Switch("demo"),cx)),
  Search=>self.find_view(cx),
@@ -1759,6 +1766,7 @@ impl Ui {
             return None;
         }
         Some(match sheet {
+            Link(mode) => return mode.submit(),
             Group(mode) => return mode.submit(),
             NewTask => "Create task",
             Post => "Send note",
@@ -1791,6 +1799,7 @@ impl Ui {
         use Sheet::*;
         let k = self.ink;
         let title = match sheet {
+            Link(mode) => mode.title(),
             Group(mode) => mode.title(),
             Menu => return self.more_menu(cx),
             Workspace => "Workspace",
@@ -1821,16 +1830,26 @@ impl Ui {
             .max_w(relative(0.96))
             .occlude()
             .max_h(relative(0.91))
-            .w(px(if matches!(sheet, Group(GroupForm::Changes)) {
-                900.
-            } else if matches!(
-                sheet,
-                Contact | Pair | Token | Task | Local | WorkerDetails | Login | Group(_)
-            ) {
-                626.
-            } else {
-                570.
-            }))
+            .w(px(
+                if matches!(sheet, Group(GroupForm::Changes) | Link(LinkSheet::Edit)) {
+                    900.
+                } else if matches!(
+                    sheet,
+                    Contact
+                        | Pair
+                        | Token
+                        | Task
+                        | Local
+                        | WorkerDetails
+                        | Login
+                        | Group(_)
+                        | Link(_)
+                ) {
+                    626.
+                } else {
+                    570.
+                },
+            ))
             .rounded(px(24.))
             .overflow_hidden()
             .bg(rgb(k.paper))

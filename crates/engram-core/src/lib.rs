@@ -65,6 +65,7 @@ mod collaboration;
 mod demo;
 mod engine;
 mod inbox;
+mod integrations;
 mod local;
 mod memory;
 mod room;
@@ -163,7 +164,7 @@ impl Core {
     pub fn start(&self) -> tokio::task::JoinHandle<()> {
         let core = self.clone();
         tokio::spawn(async move {
-            tokio::join!(core.scheduler(), core.webhooks());
+            tokio::join!(core.scheduler(), core.webhooks(), core.watch_t3());
         })
     }
     fn notify(&self) {
@@ -317,10 +318,14 @@ impl Core {
             return local::models(&runtime, port, &secret).await;
         }
         let origin = if role == Role::Owner { "user" } else { "mcp" };
-        let operation = serde_json::to_value(&command)?["op"]
-            .as_str()
-            .unwrap_or("unknown")
-            .to_owned();
+        let operation = if let Integration { operation, .. } = &command {
+            operation.clone()
+        } else {
+            serde_json::to_value(&command)?["op"]
+                .as_str()
+                .unwrap_or("unknown")
+                .to_owned()
+        };
         let allowed = authorized(role, workspace, &command);
         if allowed {
             if let Watch { revision } = command {
@@ -384,6 +389,10 @@ impl Core {
         use Command::*;
         let owner = origin == "user";
         let result = match c {
+            Integration { operation, body } => {
+                ensure!(owner && ws == "local", "Personal workspace owner only");
+                integrations::owner(db, &operation, serde_json::from_str(&body)?).await?
+            }
             Backup { .. } | Runner { .. } | Coding { .. } => unreachable!(),
             Room { operation, body } => {
                 ensure!(ws == "local" && owner, "Personal workspace owner only");
@@ -458,7 +467,12 @@ impl Core {
                     ws,
                     now() - 86400000
                 );
-                json!({"group":group,"connections":connections,"revision":revision,"agents":agents,"tasks":tasks,"events":events,"messages":messages,"memory":memory,"approvals":approvals,"automations":automations,"audit":audit,"activity":activity,"uptime":self.started.elapsed().as_secs(),"version":env!("CARGO_PKG_VERSION")})
+                let integrations = if ws == "local" {
+                    integrations::info(db).await?
+                } else {
+                    Value::Null
+                };
+                json!({"integrations":integrations,"group":group,"connections":connections,"revision":revision,"agents":agents,"tasks":tasks,"events":events,"messages":messages,"memory":memory,"approvals":approvals,"automations":automations,"audit":audit,"activity":activity,"uptime":self.started.elapsed().as_secs(),"version":env!("CARGO_PKG_VERSION")})
             }
             Pair { .. } => inbox::pair(db, ws, c).await?,
             Messaging { id, enabled } => {

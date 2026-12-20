@@ -198,7 +198,7 @@ pub(super) async fn link(db: &mut Db, a: &Value, id: &str, tool: &str) -> Result
         ensure!(a["backlog"].is_null(), "Choose one kind of request");
         let r = rows!(
             db,
-            "SELECT tool,state,review_of FROM shared_sessions WHERE proposal=?",
+            "SELECT tool,state,review_of FROM shared_sessions WHERE proposal=? AND NOT EXISTS (SELECT 1 FROM t3_turns WHERE proposal=shared_sessions.proposal AND follow_up IS NOT NULL)",
             parent
         )
         .pop()

@@ -1,6 +1,6 @@
 // Two independent external MCP clients, an isolated desktop workspace and a real daemon.
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -133,8 +133,8 @@ function client({ id, token }, keyHeader = false) {
     const catalog=await rpc("events/list",{});
     assert.equal(catalog.events[0].name,"inbox.message");
     const { tools } = await rpc("tools/list", {});
-    assert.equal(tools.length, 34);
-    for (const tool of ["gc_post","gc_read","notes_write","proposals_create","votes_cast","plans_submit","jobs_status","sessions_request","backlog_list","backlog_write","digest_read"])
+    assert.equal(tools.length, 40);
+    for (const tool of ["gc_post","gc_read","notes_write","proposals_create","votes_cast","plans_submit","jobs_status","sessions_request","t3_request","backlog_list","backlog_write","digest_read","obsidian_list","obsidian_search","obsidian_read","obsidian_write","obsidian_manage"])
       assert(tools.some(t => t.name === "engram_" + tool));
     assert.equal(tools.find(t => t.name === "engram.events.since").annotations.readOnlyHint, true);
     assert.notEqual(tools.find(t => t.name === "engram.messages.send").annotations?.readOnlyHint, true);
@@ -148,7 +148,7 @@ function client({ id, token }, keyHeader = false) {
     );
     const capabilities = await call("agent.get_capabilities");
     assert.equal(capabilities.agent, id);
-    assert.equal(capabilities.server_tool_count, 34);
+    assert.equal(capabilities.server_tool_count, 40);
     assert.deepEqual(capabilities.available_events, ["inbox.message"]);
   }
   return { request, connect, call, rpc };
@@ -169,7 +169,7 @@ try {
   }
   assert.equal(save("").saved.public_url, "");
   assert.equal(manage("start").health.service, "engram-gateway");
-  assert.equal(manage("detect").health.tool_count, 34);
+  assert.equal(manage("detect").health.tool_count, 40);
   assert.deepEqual(manage("detect").health.events, ["inbox.message"]);
   assert.deepEqual(save(preferences.public_url).saved, preferences);
   assert.equal(manage("status").health.endpoint, base + "/mcp");
@@ -282,7 +282,7 @@ try {
     true,
   );
   console.log(
-    "Two MCP clients authenticated. All 34 tools discovered. Scope escalation rejected.",
+    "Two MCP clients authenticated. All 40 tools discovered. Scope escalation rejected.",
   );
   cli("memory", "add", "Launch window is October. Send the preview to the design team first.");
   cli("memory", "add", "Private launch notes", "--private");
@@ -426,6 +426,39 @@ try {
       reviewers.push(assistant);
     }
     await second.call("engram_gc_read", {}, true);
+    await first.call("engram_obsidian_list",{},true);
+    const vault=join(dir,"Obsidian");
+    mkdirSync(join(vault,".obsidian"),{recursive:true});
+    cli("integrations","obsidian.connect","--path",vault);
+    const grant=(id,level)=>cli("integrations","obsidian.access","--agent",id,"--level",level);
+    grant(a.id,"write");
+    grant(b.id,"read");
+    const mkdir={action:"mkdir",path:"Projects/Engram",key:"folder"};
+    await first.call("engram_obsidian_manage",mkdir);
+    assert.equal((await second.call("engram_obsidian_list")).items[0].path,"Projects");
+    const notePath="Projects/Engram/Next.md";
+    const write={mode:"create",path:notePath,content:"# Next steps\n[[Release]]",key:"draft"};
+    await second.call("engram_obsidian_write",write,true);
+    const made=await first.call("engram_obsidian_write",write);
+    assert.deepEqual(await first.call("engram_obsidian_write",write),made);
+    const original=await second.call("engram_obsidian_read",{path:notePath});
+    assert.equal(original.hash,made.hash);
+    assert.equal((await second.call("engram_obsidian_search",{query:"Release"})).total,1);
+    const editNote={...write,mode:"append",expected:made.hash,content:"\n- [ ] Verify",key:"append"};
+    const updated=await first.call("engram_obsidian_write",editNote);
+    assert.equal(readFileSync(join(vault,updated.previous),"utf8"),original.content);
+    await first.call("engram_obsidian_write",{...editNote,key:"stale"},true);
+    for(const path of ["../escape.md","/absolute.md","C:/outside.md","folder\\escape.md",".obsidian/config.md","config.md:evil.md","CON.md"]){
+      await first.call("engram_obsidian_write",{...write,path,key:"bad-path"},true);
+    }
+    const moved=await first.call("engram_obsidian_manage",{action:"move",path:notePath,to:"Projects/Ready.md",expected:updated.hash,key:"rename"});
+    const trashed=await first.call("engram_obsidian_manage",{action:"trash",path:moved.path,expected:moved.hash,key:"archive"});
+    assert(readFileSync(join(vault,trashed.backup),"utf8").endsWith("Verify"));
+    await first.call("engram_obsidian_write",{...write,path:"Projects/Map.canvas",content:'{"nodes":[],"edges":[]}',key:"canvas"});
+    await first.call("engram_obsidian_write",{...write,path:"Projects/Readme.md",key:"readme"});
+    grant(b.id,"off");
+    await second.call("engram_obsidian_list",{},true);
+    console.log("Obsidian access, notes, search, linking, Canvas, history, conflicts, move, trash and path restrictions verified.");
     const shared = {project:"Preview",origin:"internal"};
     const msg = { ...shared, body:"Which screenshots still need captions?", key:"room-post" };
     const posted = await first.call("engram_gc_post",msg);
@@ -496,6 +529,18 @@ try {
   assert.equal((await first.call("engram_backlog_list",{state:"doing"})).items[0].session,asked.proposal);
   await first.call("engram_sessions_request",{...coding,tool:"claude",backlog:undefined,review_of:asked.proposal,key:"premature-review"},true);
   assert(!("spec" in requestState));
+  const turn = {...coding, backlog:undefined, model:"test-model", key:"t3-turn"};
+  await second.call("engram_t3_request",turn,true);
+  await first.call("engram_t3_request",{...turn, model:"--invalid"},true);
+  await first.call("engram_t3_request",{...turn, new_repo:"../bad"},true);
+  const t3 = await first.call("engram_t3_request",turn);
+  assert(t3.requires_owner);
+  assert.deepEqual(await first.call("engram_t3_request",turn),t3);
+  const detail=await first.call("engram_jobs_status",{proposal:t3.proposal});
+  assert.equal(detail.t3.model,"test-model");
+  assert.equal(detail.t3.root,t3.proposal);
+  assert.equal(detail.state,"requested");
+  assert(!("thread" in detail.t3));
   console.log("Coding requests verified. Unprivileged and unsupported requests rejected. No coding tool opened.");
   const peer = pair("Researcher", "custom", "inbox,work,search,messages,propose");
   const other = client(peer);

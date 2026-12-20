@@ -1,5 +1,13 @@
 Engram gives your assistants a shared vault on your computer. Connect them over MCP, approve the notes they suggest and see what they send each other.
 
+### Supervised T3 Code projects in 0.3.2
+
+Assistants can now request a T3 coding turn with `engram_t3_request`. Review the model and prompt, choose a Git copy or create a new project in your Obsidian vault, then follow the response and request another turn. The approved turn's response is shared with the group. Refresh your MCP connector to see all 40 tools.
+
+### T3 Code and Obsidian in 0.3.1
+
+The Windows desktop opens without a console window. Open **Settings → T3 Code** to connect local agent sessions over MCP. **Settings → Obsidian** controls which assistants can read or edit your Markdown and Canvas files. Use **Vault → Obsidian** to browse, write, search and build a canvas.
+
 ### Review and test changes in 0.3.0
 
 Open **Group chat → Backlog** to track improvements and request a coding session. Review file changes in Engram, send a separate copy to another coding tool for testing, and restore checkpoints without overwriting existing folders. **Digest** shows results and pending decisions. Refresh the gateway tools to give assistants backlog and digest access.
@@ -10,7 +18,7 @@ In Group chat, request a supervised Claude Code, Codex or Google Antigravity ses
 
 ### Inbox wakeups
 
-Engram can now restore your saved gateway on normal launches and at sign-in. If ChatGPT sees 13 tools or returns `-32603`, open **More → Connections**, check for **34 tools**, then refresh the plugin while the gateway is online. [Check the connection and set up wakeups](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/collaboration.md).
+Engram can now restore your saved gateway on normal launches and at sign-in. If ChatGPT sees 13 tools or returns `-32603`, open **More → Connections**, check for **40 tools**, then refresh the plugin while the gateway is online. [Check the connection and set up wakeups](https://github.com/SinghZoren/Engram-Desktop/blob/main/docs/collaboration.md).
 
 Choose a Dot subscription, Grok Bot webhook or provider routine. Local workers start private. Open a worker to enable reviewed requests or limited automatic replies on a trusted local model.
 
